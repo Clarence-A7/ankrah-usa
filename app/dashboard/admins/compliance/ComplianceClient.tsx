@@ -60,6 +60,15 @@ const emptyStyle: CSSProperties = {
   fontSize: 14,
   color: "var(--muted-text)",
 };
+// Page title, matching the shared admin-page heading (.title in dashboard.module.css:
+// #202124, 1.5rem, weight 700) used by Staff / Customers / Reporting / Pricing.
+const pageTitle: CSSProperties = {
+  fontSize: "1.5rem",
+  fontWeight: 700,
+  color: "#202124",
+  fontFamily: "Montserrat, var(--font-heading), sans-serif",
+  margin: 0,
+};
 
 function solidBtn(bg: string, fg = "#fff"): CSSProperties {
   return {
@@ -162,10 +171,10 @@ export default function ComplianceClient({
   };
 
   return (
-    <div style={{ maxWidth: 1100, margin: "0 auto", padding: "8px 4px" }}>
-      <header style={{ marginBottom: 24 }}>
-        <h1 style={{ fontSize: "1.75rem", margin: "0.25rem 0 4px" }}>Compliance</h1>
-        <p style={{ margin: 0 }}>Sanctions screening review, high-value ID checks, and business (KYB) verification.</p>
+    <div style={{ maxWidth: 1400, margin: "0 auto", padding: "2rem" }}>
+      <header style={{ marginBottom: 28 }}>
+        <h1 style={pageTitle}>Compliance</h1>
+        <p style={{ margin: "6px 0 0", fontSize: 14, color: "var(--muted-text)" }}>Sanctions screening review, high-value ID checks, and business (KYB) verification.</p>
       </header>
 
       {message && (
