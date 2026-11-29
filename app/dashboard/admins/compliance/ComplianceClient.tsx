@@ -164,7 +164,7 @@ export default function ComplianceClient({
   return (
     <div style={{ maxWidth: 1100, margin: "0 auto", padding: "8px 4px" }}>
       <header style={{ marginBottom: 24 }}>
-        <h1 style={{ marginBottom: 4 }}>Compliance</h1>
+        <h1 style={{ fontSize: "1.75rem", margin: "0.25rem 0 4px" }}>Compliance</h1>
         <p style={{ margin: 0 }}>Sanctions screening review, high-value ID checks, and business (KYB) verification.</p>
       </header>
 
