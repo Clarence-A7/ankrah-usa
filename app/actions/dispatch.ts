@@ -35,8 +35,32 @@ export async function dispatchInvoices(
   }
 
   try {
-    await db.invoice.updateMany({
+    // ── COMPLIANCE GATE — OFAC/CSL denied-party screening ────────────────────
+    // Only shipments whose screening is clear/cleared may be dispatched for
+    // delivery. Anything else (pending, review, blocked, or never screened) is
+    // held until a compliance user clears it in the sanctions review page.
+    const CLEARED_SCREENING = ["clear", "cleared"];
+    const rows = await db.invoice.findMany({
       where: { invoiceNumber: { in: invoiceNumbers } },
+      select: { invoiceNumber: true, screeningStatus: true },
+    });
+    const dispatchable = rows
+      .filter((r) => CLEARED_SCREENING.includes(r.screeningStatus ?? ""))
+      .map((r) => r.invoiceNumber);
+    const held = rows.length - dispatchable.length;
+
+    if (dispatchable.length === 0) {
+      return {
+        success: false,
+        error:
+          held > 0
+            ? `${held} shipment(s) are held for compliance review and cannot be dispatched until cleared.`
+            : "No matching shipments found.",
+      };
+    }
+
+    await db.invoice.updateMany({
+      where: { invoiceNumber: { in: dispatchable } },
       data: {
         deliveryDriver: staffId,
         status: "Out_For_Delivery",

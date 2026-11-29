@@ -82,13 +82,28 @@ model Invoice {
   pickupZip       String?         @db.VarChar(20)
   shipmentMode    String?         @db.VarChar(20)
   status          String
-  admin_charges   admin_charges[]
-  container       Container?      @relation(fields: [containerId], references: [id], onDelete: Cascade)
-  items           ManifestItem[]
-  statusHistory   StatusHistory[]
-  deliveryProof   DeliveryProof?
+  // ── Compliance: OFAC/CSL denied-party screening (flag & gate dispatch) ──
+  // screeningStatus: pending | clear | review | cleared | blocked.
+  // A shipment may only be dispatched (origin pickup or delivery) when this is
+  // clear or cleared; anything else holds it for compliance review.
+  screeningStatus       String?   @default("pending") @db.VarChar(20)
+  screeningCheckedAt    DateTime?
+  screeningReviewedById String?   @db.VarChar(50)
+  screeningReviewedAt   DateTime?
+  // ── Compliance: in-person photo-ID check for high-value shipments (>= $5,000) ──
+  // idCheckStatus: not_required | required | verified.
+  idCheckStatus String?   @default("not_required") @db.VarChar(20)
+  idCheckedById String?   @db.VarChar(50)
+  idCheckedAt   DateTime?
+  admin_charges    admin_charges[]
+  container        Container?        @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  items            ManifestItem[]
+  statusHistory    StatusHistory[]
+  deliveryProof    DeliveryProof?
+  screeningResults ScreeningResult[]
 
   @@index([containerId], map: "invoices_containerId_fkey")
+  @@index([screeningStatus], map: "idx_invoices_screeningStatus")
   @@index([deliveryDriver])
   @@index([pickupDriver], map: "invoices_assignedDriver_idx")
   @@map("invoices")
@@ -307,6 +322,49 @@ model waitlist_signups {
 
   @@index([submittedAt])
   @@index([state])
+}
+
+// OFAC/CSL denied-party screening results — one row per party screened per
+// shipment (shipper + consignee). Written by the PHP booking flow (api/screening.php)
+// at booking creation; the raw top hits are kept for the audit record (the AML
+// policy promises 5-year retention of screening results).
+model ScreeningResult {
+  id           String   @id @default(uuid())
+  invoiceId    String
+  subjectType  String   @db.VarChar(16) // shipper | consignee
+  nameScreened String   @db.VarChar(200)
+  country      String?  @db.VarChar(100)
+  source       String   @default("CSL") @db.VarChar(20)
+  matchStatus  String   @db.VarChar(16) // clear | potential | error
+  topScore     Decimal? @db.Decimal(4, 3)
+  matchName    String?  @db.VarChar(255)
+  matchList    String?  @db.VarChar(120)
+  payload      String?  @db.Text
+  screenedAt   DateTime @default(now())
+  invoice      Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId], map: "idx_screening_invoice")
+  @@index([matchStatus], map: "idx_screening_matchStatus")
+  @@map("screening_results")
+}
+
+// Business/commercial shipper (KYB) verification — keyed by customerCode. Recorded
+// by admins in the compliance dashboard; individual/GUEST shippers simply have no row.
+model BusinessVerification {
+  id                  String    @id @default(uuid())
+  customerCode        String    @unique(map: "uq_biz_customerCode") @db.VarChar(50)
+  businessName        String    @db.VarChar(200)
+  ein                 String?   @db.VarChar(20)
+  stateOfRegistration String?   @db.VarChar(50)
+  representativeName  String?   @db.VarChar(200)
+  status              String    @default("unverified") @db.VarChar(16) // unverified | verified | rejected
+  verifiedById        String?   @db.VarChar(50)
+  verifiedAt          DateTime?
+  notes               String?   @db.Text
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@map("business_verifications")
 }
 
 enum UserRole {

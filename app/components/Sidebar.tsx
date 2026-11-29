@@ -22,6 +22,7 @@ import {
   X,
   ChevronDown,
   Car,
+  ShieldCheck,
 } from "lucide-react";
 import styles from "./styles/Sidebar.module.css";
 
@@ -274,6 +275,12 @@ export const Sidebar: React.FC = () => {
       name: "Payments",
       icon: CreditCard,
       href: "/dashboard/admins/payments",
+      roles: ["origin_admin", "super_admin"],
+    },
+    {
+      name: "Compliance",
+      icon: ShieldCheck,
+      href: "/dashboard/admins/compliance",
       roles: ["origin_admin", "super_admin"],
     },
     {

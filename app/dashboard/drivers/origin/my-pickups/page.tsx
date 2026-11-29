@@ -61,13 +61,16 @@ async function getDriverAssignedPickups(staffIdString: string) {
         consignerEmail: redact ? "" : shipment.consignerEmail || "",
         consigneeName: shipment.consigneeName || "", // kept for name search; hidden on the card
         consigneePhone: redact ? "" : shipment.consigneePhone || "",
+        // Compliance: whether an in-person photo-ID check is required (>= $5,000)
+        // and whether it's been recorded. Drives the driver's ID prompt below.
+        idCheckStatus: shipment.idCheckStatus || "not_required",
         amountPaid: redact ? 0 : shipment.amountPaid ? Number(shipment.amountPaid) : 0,
         amountDue: redact ? 0 : shipment.amountDue ? Number(shipment.amountDue) : 0,
         createdAt: shipment.createdAt.toISOString(),
         updatedAt: shipment.updatedAt.toISOString(),
         items: redact
           ? []
-          : (shipment.items || []).map((item: any) => ({
+          : (shipment.items || []).map((item: { id: string; itemType: string; quantity: number }) => ({
               id: item.id,
               itemType: item.itemType,
               quantity: item.quantity,

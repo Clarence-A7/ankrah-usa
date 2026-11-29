@@ -67,7 +67,7 @@ export async function getAvailableDrivers(): Promise<DriverOption[]> {
 export async function dispatchInvoices(
   invoiceNumbers: string[],
   staffId: string,
-): Promise<{ success: boolean; error?: string; dispatched?: number; skipped?: number }> {
+): Promise<{ success: boolean; error?: string; dispatched?: number; skipped?: number; held?: number }> {
   // 1. AuthN + AuthZ
   const session = await getSession();
   if (!session?.userId) {
@@ -107,13 +107,27 @@ where: {
   // an o_driver can be dispatched regardless of amountDue. Only DELIVERY
   // (destination) dispatch requires amountDue = 0.
 },
-        select: { id: true, invoiceNumber: true },
+        select: { id: true, invoiceNumber: true, screeningStatus: true },
       });
 
-      if (eligible.length === 0) return { dispatched: 0, numbers: [] as string[] };
+      if (eligible.length === 0) return { dispatched: 0, numbers: [] as string[], held: 0 };
 
-      const ids = eligible.map((i) => i.id);
-      const numbers = eligible.map((i) => i.invoiceNumber);
+      // ── COMPLIANCE GATE — OFAC/CSL denied-party screening ──────────────────
+      // Only shipments whose screening is clear/cleared may be dispatched for
+      // pickup. Anything else (pending, review, blocked, or never screened) is
+      // HELD until a compliance user clears it in the sanctions review page.
+      const CLEARED_SCREENING = ["clear", "cleared"];
+      const dispatchable = eligible.filter((i) =>
+        CLEARED_SCREENING.includes(i.screeningStatus ?? ""),
+      );
+      const held = eligible.length - dispatchable.length;
+
+      if (dispatchable.length === 0) {
+        return { dispatched: 0, numbers: [] as string[], held };
+      }
+
+      const ids = dispatchable.map((i) => i.id);
+      const numbers = dispatchable.map((i) => i.invoiceNumber);
 
       await tx.invoice.updateMany({
         where: { id: { in: ids } },
@@ -133,14 +147,18 @@ where: {
         })),
       });
 
-      return { dispatched: ids.length, numbers };
+      return { dispatched: ids.length, numbers, held };
     });
 
     const skipped = invParsed.data.length - result.dispatched;
     if (result.dispatched === 0) {
       return {
         success: false,
-        error: "No selected invoices are in 'Ready For Pickup' status.",
+        error:
+          result.held > 0
+            ? `${result.held} shipment(s) are held for compliance review and cannot be dispatched until cleared.`
+            : "No selected invoices are in 'Ready For Pickup' status.",
+        held: result.held,
       };
     }
 
@@ -157,7 +175,7 @@ where: {
       dispatchedBy: dispatcher?.name ?? "Admin",
     });
 
-    return { success: true, dispatched: result.dispatched, skipped };
+    return { success: true, dispatched: result.dispatched, skipped, held: result.held };
   } catch (error) {
     console.error("Dispatch failed:", error); // detail server-side only
     return { success: false, error: "Failed to assign driver to invoices." };

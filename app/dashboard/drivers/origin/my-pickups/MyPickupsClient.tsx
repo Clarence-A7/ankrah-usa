@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import styles from "../../../styles/my-pickups.module.css";
 import CollectConfirmModal from "../../../../components/CollectConfirmModal";
+import { verifyIdCheck } from "@/app/actions/compliance";
 
 // Inline so no CSS-module change is needed — one-tap Navigate / Call on each card.
 function cardActionStyle(color: string, bg: string): CSSProperties {
@@ -57,6 +58,7 @@ interface Shipment {
   createdAt: string;
   updatedAt: string;
   items: ShipmentItem[];
+  idCheckStatus: string; // not_required | required | verified
 }
 
 interface MyPickupsClientProps {
@@ -170,6 +172,8 @@ export default function MyPickupsClient({
   );
   const [activeTab, setActiveTab] = useState<StatusTabKey>("PENDING_PICKUP");
   const [searchQuery, setSearchQuery] = useState("");
+  const [idBusy, setIdBusy] = useState<string | null>(null);
+  const [idError, setIdError] = useState<{ inv: string; msg: string } | null>(null);
 
   const handleCollected = (shipmentId: string) => {
     setShipments((prev) =>
@@ -177,6 +181,25 @@ export default function MyPickupsClient({
         s.id === shipmentId ? { ...s, status: "Collected" } : s,
       ),
     );
+  };
+
+  // Records that the driver checked a government photo ID for a high-value
+  // shipment (>= $5,000). Flips the card to "verified" on success, which also
+  // unlocks the Collect button.
+  const handleVerifyId = async (shipment: Shipment) => {
+    setIdBusy(shipment.invoiceNumber);
+    setIdError(null);
+    const res = await verifyIdCheck(shipment.invoiceNumber);
+    setIdBusy(null);
+    if (res.success) {
+      setShipments((prev) =>
+        prev.map((s) =>
+          s.id === shipment.id ? { ...s, idCheckStatus: "verified" } : s,
+        ),
+      );
+    } else {
+      setIdError({ inv: shipment.invoiceNumber, msg: res.error ?? "Could not record the ID check." });
+    }
   };
 
   const counts = useMemo(() => {
@@ -380,14 +403,89 @@ export default function MyPickupsClient({
                   </ul>
                 </div>
 
+                {shipment.idCheckStatus === "required" && (
+                  <div
+                    style={{
+                      marginTop: "0.75rem",
+                      padding: "0.6rem 0.75rem",
+                      background: "#fff7ed",
+                      border: "1px solid #fed7aa",
+                      borderRadius: "0.5rem",
+                      fontSize: "0.8rem",
+                      color: "#9a3412",
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <strong>Photo ID required</strong> — this shipment is $5,000 or
+                    more. Verify a government-issued photo ID (driver&apos;s license
+                    or passport) belonging to the shipper before collecting.
+                    <button
+                      type="button"
+                      onClick={() => handleVerifyId(shipment)}
+                      disabled={idBusy === shipment.invoiceNumber}
+                      style={{
+                        display: "block",
+                        marginTop: "0.5rem",
+                        padding: "0.4rem 0.75rem",
+                        background: "#2563eb",
+                        color: "#fff",
+                        border: "none",
+                        borderRadius: "0.5rem",
+                        fontSize: "0.8rem",
+                        fontWeight: 600,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {idBusy === shipment.invoiceNumber
+                        ? "Saving…"
+                        : "Confirm ID checked"}
+                    </button>
+                    {idError?.inv === shipment.invoiceNumber && (
+                      <span
+                        style={{
+                          display: "block",
+                          marginTop: "0.35rem",
+                          color: "#b91c1c",
+                        }}
+                      >
+                        {idError.msg}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {shipment.idCheckStatus === "verified" && (
+                  <div
+                    style={{
+                      marginTop: "0.75rem",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      padding: "0.35rem 0.6rem",
+                      background: "#f0fdf4",
+                      border: "1px solid #bbf7d0",
+                      borderRadius: "0.5rem",
+                      fontSize: "0.8rem",
+                      fontWeight: 600,
+                      color: "#15803d",
+                    }}
+                  >
+                    <Check size={14} /> Photo ID verified
+                  </div>
+                )}
+
                 <button
                   type="button"
                   className={styles.collectBtn}
                   onClick={() => setCollectingShipment(shipment)}
-                  disabled={isCollected}
+                  disabled={isCollected || shipment.idCheckStatus === "required"}
                 >
                   <PackageCheck className={styles.collectBtnIcon} />
-                  {isCollected ? "Collected" : "Collect"}
+                  {isCollected
+                    ? "Collected"
+                    : shipment.idCheckStatus === "required"
+                      ? "Verify ID to collect"
+                      : "Collect"}
                 </button>
                   </>
                 )}
