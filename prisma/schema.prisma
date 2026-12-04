@@ -95,6 +95,10 @@ model Invoice {
   idCheckStatus String?   @default("not_required") @db.VarChar(20)
   idCheckedById String?   @db.VarChar(50)
   idCheckedAt   DateTime?
+  // Discount code applied to this booking (if any), recorded so the paid-
+  // confirmation endpoints can log the redemption. The money itself is a
+  // negative `items` line, same as the automatic discount.
+  discountCode  String?   @db.VarChar(40)
   admin_charges    admin_charges[]
   container        Container?        @relation(fields: [containerId], references: [id], onDelete: Cascade)
   items            ManifestItem[]
@@ -365,6 +369,44 @@ model BusinessVerification {
   updatedAt           DateTime  @updatedAt
 
   @@map("business_verifications")
+}
+
+// Super-admin discount codes customers enter at pickup checkout. A valid code
+// replaces the automatic discount rule for that order. Validated server-side in
+// api/pickup_pricing.php (discount_code_discount) and applied in api/pickup.php
+// as a negative items line — never a Stripe line.
+model DiscountCode {
+  id             String    @id @default(uuid())
+  code           String    @unique @db.VarChar(40) // stored upper-case
+  type           String    @default("percent") @db.VarChar(10) // percent | flat
+  value          Decimal   @db.Decimal(10, 2)
+  label          String    @default("Discount") @db.VarChar(60)
+  active         Boolean   @default(true)
+  minSubtotal    Decimal?  @db.Decimal(10, 2)
+  startDate      DateTime?
+  endDate        DateTime?
+  onePerCustomer Boolean   @default(true)
+  createdById    String?   @db.VarChar(50)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  redemptions    DiscountCodeRedemption[]
+
+  @@map("discount_codes")
+}
+
+// One row per paid redemption. The unique (codeId, customerKey) enforces
+// one-use-per-customer. customerKey = logged-in customerCode, else lowercased email.
+model DiscountCodeRedemption {
+  id          String       @id @default(uuid())
+  codeId      String
+  customerKey String       @db.VarChar(120)
+  invoiceId   String?      @db.VarChar(40)
+  redeemedAt  DateTime     @default(now())
+  code        DiscountCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+
+  @@unique([codeId, customerKey], map: "uq_redemption_code_customer")
+  @@index([codeId], map: "idx_redemption_code")
+  @@map("discount_code_redemptions")
 }
 
 enum UserRole {
