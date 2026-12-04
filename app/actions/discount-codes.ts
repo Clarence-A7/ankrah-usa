@@ -48,26 +48,34 @@ export async function listDiscountCodes(): Promise<DiscountCodeView[]> {
   const auth = await requireSuperAdmin();
   if (!auth.ok) return [];
 
-  const rows = await db.discountCode.findMany({
-    orderBy: { createdAt: "desc" },
-    include: { _count: { select: { redemptions: true } } },
-    take: 500,
-  });
+  // Forgiving deploy order: if the DB migration hasn't run yet (table missing)
+  // or the DB is briefly unavailable, degrade to an empty list so the whole
+  // Settings page still renders instead of 500-ing. Mutations still surface errors.
+  try {
+    const rows = await db.discountCode.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { _count: { select: { redemptions: true } } },
+      take: 500,
+    });
 
-  return rows.map((r) => ({
-    id: r.id,
-    code: r.code,
-    type: r.type === "flat" ? "flat" : "percent",
-    value: r.value.toString(),
-    label: r.label,
-    active: r.active,
-    minSubtotal: r.minSubtotal != null ? r.minSubtotal.toString() : "",
-    startDate: toDateStr(r.startDate),
-    endDate: toDateStr(r.endDate),
-    onePerCustomer: r.onePerCustomer,
-    redeemedCount: r._count.redemptions,
-    createdAt: r.createdAt.toISOString(),
-  }));
+    return rows.map((r) => ({
+      id: r.id,
+      code: r.code,
+      type: r.type === "flat" ? "flat" : "percent",
+      value: r.value.toString(),
+      label: r.label,
+      active: r.active,
+      minSubtotal: r.minSubtotal != null ? r.minSubtotal.toString() : "",
+      startDate: toDateStr(r.startDate),
+      endDate: toDateStr(r.endDate),
+      onePerCustomer: r.onePerCustomer,
+      redeemedCount: r._count.redemptions,
+      createdAt: r.createdAt.toISOString(),
+    }));
+  } catch (error) {
+    console.error("listDiscountCodes failed (returning empty list):", error);
+    return [];
+  }
 }
 
 const CodeInput = z
