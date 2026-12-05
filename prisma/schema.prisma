@@ -99,6 +99,11 @@ model Invoice {
   // confirmation endpoints can log the redemption. The money itself is a
   // negative `items` line, same as the automatic discount.
   discountCode  String?   @db.VarChar(40)
+  // Personal effects vs commercial goods. Commercial shipments carry a declared
+  // value (ad-valorem handling charge, a positive `items` line) and ship under
+  // distinct commercial terms. Shown on the invoice + confirmation email.
+  contentType   String?   @default("personal") @db.VarChar(16)
+  declaredValue Decimal?  @db.Decimal(12, 2)
   admin_charges    admin_charges[]
   container        Container?        @relation(fields: [containerId], references: [id], onDelete: Cascade)
   items            ManifestItem[]

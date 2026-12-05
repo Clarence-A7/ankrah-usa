@@ -7,11 +7,13 @@ import {
   getTaxSettings,
   getDiscountSettings,
   getServiceSplit,
+  getCommercialSettings,
 } from "@/app/actions/settings";
 import { listDiscountCodes } from "@/app/actions/discount-codes";
 import ZonesManager from "./ZonesManager";
 import HubManager from "./HubManager";
 import TaxManager from "./TaxManager";
+import CommercialManager from "./CommercialManager";
 import DiscountManager from "./DiscountManager";
 import DiscountCodesManager from "./DiscountCodesManager";
 import ServiceSplitManager from "./ServiceSplitManager";
@@ -37,12 +39,13 @@ export default async function SettingsPage() {
     );
   }
 
-  const [zones, hub, tax, discount, split, discountCodes] = await Promise.all([
+  const [zones, hub, tax, discount, split, commercial, discountCodes] = await Promise.all([
     getZones(),
     getCompanyHub(),
     getTaxSettings(),
     getDiscountSettings(),
     getServiceSplit(),
+    getCommercialSettings(),
     listDiscountCodes(),
   ]);
 
@@ -50,6 +53,7 @@ export default async function SettingsPage() {
     <div className={styles.container}>
       <HubManager initialHub={hub} />
       <TaxManager initialTax={tax} />
+      <CommercialManager initialCommercial={commercial} />
       <ServiceSplitManager initialSplit={split} />
       <DiscountManager initialDiscount={discount} />
       <DiscountCodesManager initialCodes={discountCodes} />

@@ -348,6 +348,104 @@ export async function saveDiscountSettings(input: DiscountSettings): Promise<Mut
   }
 }
 
+// ── Commercial handling & insurance (ad-valorem) ─────────────────────────────
+// Customers declare whether a shipment is personal effects or commercial goods.
+// Commercial goods carry an extra charge computed as a percentage of the
+// customer-declared value (floored at an optional minimum), on top of the
+// normal item-list freight. Shared with the PHP pickup endpoints via
+// `app_settings` (keys commercial_rate / commercial_min / commercial_label).
+
+export interface CommercialSettings {
+  rate: string; // percent of declared value, e.g. "3"
+  min: string; // minimum charge in USD; "" or "0" = no minimum
+  label: string;
+}
+
+const COMMERCIAL_KEYS = {
+  rate: "commercial_rate",
+  min: "commercial_min",
+  label: "commercial_label",
+} as const;
+
+const COMMERCIAL_DEFAULTS: CommercialSettings = {
+  rate: "3",
+  min: "",
+  label: "Commercial duties & handling",
+};
+
+const CommercialSchema = z.object({
+  rate: z
+    .string()
+    .trim()
+    .max(8)
+    .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) >= 0 && Number(v) <= 100, {
+      message: "Commercial rate must be a number between 0 and 100.",
+    }),
+  min: z
+    .string()
+    .trim()
+    .max(12)
+    .refine((v) => v === "" || (!Number.isNaN(Number(v)) && Number(v) >= 0), {
+      message: "Minimum charge must be a positive number.",
+    }),
+  label: z.string().trim().max(60),
+});
+
+export async function getCommercialSettings(): Promise<CommercialSettings> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return COMMERCIAL_DEFAULTS;
+
+  const rows = await db.app_settings.findMany({
+    where: { key: { in: Object.values(COMMERCIAL_KEYS) } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    rate: map.get(COMMERCIAL_KEYS.rate) ?? COMMERCIAL_DEFAULTS.rate,
+    min: map.get(COMMERCIAL_KEYS.min) ?? COMMERCIAL_DEFAULTS.min,
+    label: map.get(COMMERCIAL_KEYS.label) ?? COMMERCIAL_DEFAULTS.label,
+  };
+}
+
+export async function saveCommercialSettings(input: CommercialSettings): Promise<MutationResult> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const parsed = CommercialSchema.safeParse({
+    rate: (input.rate ?? "").trim(),
+    min: (input.min ?? "").trim(),
+    label: (input.label ?? "").trim(),
+  });
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid commercial settings." };
+  }
+  // A 0% rate with no minimum means commercial goods carry no extra charge at
+  // all — almost certainly a mistake, so guard it.
+  if (Number(parsed.data.rate) <= 0 && (parsed.data.min === "" || Number(parsed.data.min) <= 0)) {
+    return {
+      success: false,
+      error: "Set a rate above 0, or a minimum charge, so commercial goods are charged for their value.",
+    };
+  }
+
+  const entries: Array<[string, string]> = [
+    [COMMERCIAL_KEYS.rate, parsed.data.rate],
+    [COMMERCIAL_KEYS.min, parsed.data.min],
+    [COMMERCIAL_KEYS.label, parsed.data.label || COMMERCIAL_DEFAULTS.label],
+  ];
+
+  try {
+    await db.$transaction(
+      entries.map(([key, value]) =>
+        db.app_settings.upsert({ where: { key }, update: { value }, create: { key, value } }),
+      ),
+    );
+    return { success: true };
+  } catch (error) {
+    console.error("saveCommercialSettings failed:", error); // detail server-side only
+    return { success: false, error: "Could not save the commercial settings." };
+  }
+}
+
 // ── Service-line split (compliance receipt/quote) ────────────────────────────
 // The receipt and checkout present the blended price as three service
 // categories. These percentages split the SERVICE BASE (total minus tax and
