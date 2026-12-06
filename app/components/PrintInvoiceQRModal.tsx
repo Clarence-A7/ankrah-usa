@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react"; // named export in qrcode.react v3+ — generates QR client-side, no data leaves the browser
 import { X, Printer } from "lucide-react";
 
@@ -82,6 +82,12 @@ export default function PrintInvoiceQRModal({
     ? `QR Codes — ${invoices.length} Invoices`
     : `QR Codes — Invoice ${invoices[0]?.invoiceNumber ?? ""}`;
 
+  // Each QR prints on its OWN sheet (one label per physical piece). The toggle
+  // picks the paper: "letter" centres a 4x6 label on an office page (works on a
+  // normal inkjet now), "thermal" sets the page itself to 4x6 for a dedicated
+  // label/Zebra printer later. Default letter — the common office printer.
+  const [labelSize, setLabelSize] = useState<"letter" | "thermal">("letter");
+
   const handlePrint = () => window.print();
 
   return (
@@ -90,6 +96,22 @@ export default function PrintInvoiceQRModal({
         <div className="qrModalHeader">
           <h2>{headerTitle}</h2>
           <div className="qrModalHeaderActions">
+            <div className="qrSizeToggle" role="group" aria-label="Label size">
+              <button
+                type="button"
+                className={labelSize === "letter" ? "qrSizeActive" : ""}
+                onClick={() => setLabelSize("letter")}
+              >
+                Office sheet
+              </button>
+              <button
+                type="button"
+                className={labelSize === "thermal" ? "qrSizeActive" : ""}
+                onClick={() => setLabelSize("thermal")}
+              >
+                4×6 label
+              </button>
+            </div>
             <button type="button" onClick={handlePrint} className="qrPrintBtn">
               <Printer size={16} />
               Print
@@ -108,6 +130,12 @@ export default function PrintInvoiceQRModal({
         {totalItemCount === 0 ? (
           <p className="qrEmptyState">No manifest items to print.</p>
         ) : (
+          <>
+          <p className="qrPrintHint">
+            {totalItemCount} label{totalItemCount === 1 ? "" : "s"} — each prints
+            on its own{" "}
+            {labelSize === "thermal" ? "4×6 label" : "sheet (one per page)"}.
+          </p>
           <div className="qrPrintWrapper">
             {invoiceGroups.map((group) => (
               <div key={group.invoiceNumber} className="qrInvoiceGroup">
@@ -124,19 +152,19 @@ export default function PrintInvoiceQRModal({
                   <div className="qrPrintGrid">
                     {group.entries.map((entry) => (
                       <div key={entry.pieceId} className="qrPrintCard">
+                        <p className="qrCardInv">INV {group.invoiceNumber}</p>
+                        <p className="qrCardPiece">
+                          {entry.pieceTotal > 1
+                            ? `Piece ${entry.pieceIndex} of ${entry.pieceTotal}`
+                            : "Single piece"}
+                        </p>
                         <QRCodeCanvas
                           value={entry.payload}
-                          size={140}
+                          size={256}
                           level="M"
                           includeMargin
                         />
                         <p className="qrCardLabel">{entry.item.itemType}</p>
-                        <p className="qrCardSub">
-                          {entry.pieceTotal > 1
-                            ? `Piece ${entry.pieceIndex} of ${entry.pieceTotal} · `
-                            : ""}
-                          Inv: {group.invoiceNumber}
-                        </p>
                         <p className="qrCardBrand">Shipped by Ankrah F&L</p>
                       </div>
                     ))}
@@ -145,12 +173,19 @@ export default function PrintInvoiceQRModal({
               </div>
             ))}
           </div>
+          </>
         )}
       </div>
 
-      {/* Print-only styling: hides everything except the QR grids when printing */}
+      {/* Print-only styling: one QR label per PAGE (one physical piece per
+          sheet). "thermal" sizes the page itself to 4x6; "letter" centres a 4x6
+          label on an office page so a normal inkjet prints one per sheet. */}
       <style jsx global>{`
         @media print {
+          @page {
+            size: ${labelSize === "thermal" ? "4in 6in" : "auto"};
+            margin: ${labelSize === "thermal" ? "0" : "0.25in"};
+          }
           body * {
             visibility: hidden;
           }
@@ -164,9 +199,58 @@ export default function PrintInvoiceQRModal({
             left: 0;
             width: 100%;
           }
-          .qrInvoiceGroup {
+          /* Each label self-identifies with its invoice number, so the on-screen
+             group heading is redundant on paper. */
+          .qrInvoiceGroupTitle {
+            display: none;
+          }
+          .qrInvoiceGroup,
+          .qrPrintGrid {
+            display: block;
+          }
+          /* One label per page. break-before (not after) avoids a trailing blank
+             page; the very first label stays on page 1. */
+          .qrPrintCard {
+            box-sizing: border-box;
+            width: 4in;
+            height: 6in;
+            margin: 0 auto;
+            padding: 0.2in;
+            border: ${labelSize === "thermal" ? "none" : "1px solid #cbd5e1"};
+            border-radius: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.08in;
+            break-before: page;
+            page-break-before: always;
             break-inside: avoid;
             page-break-inside: avoid;
+          }
+          .qrInvoiceGroup:first-child .qrPrintCard:first-child {
+            break-before: auto;
+            page-break-before: avoid;
+          }
+          .qrPrintCard canvas {
+            width: 2.5in !important;
+            height: 2.5in !important;
+          }
+          .qrCardInv {
+            font-size: 22pt;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+          }
+          .qrCardPiece {
+            font-size: 15pt;
+            font-weight: 600;
+          }
+          .qrCardLabel {
+            font-size: 14pt;
+            font-weight: 600;
+          }
+          .qrCardBrand {
+            font-size: 9pt;
           }
         }
         .qrModalOverlay {
@@ -197,6 +281,33 @@ export default function PrintInvoiceQRModal({
           display: flex;
           gap: 0.5rem;
           align-items: center;
+        }
+        .qrSizeToggle {
+          display: inline-flex;
+          border: 1px solid #d1d5db;
+          border-radius: 8px;
+          overflow: hidden;
+        }
+        .qrSizeToggle button {
+          padding: 0.5rem 0.75rem;
+          background: #fff;
+          border: none;
+          font-size: 0.8125rem;
+          color: #374151;
+          cursor: pointer;
+        }
+        .qrSizeToggle button + button {
+          border-left: 1px solid #d1d5db;
+        }
+        .qrSizeToggle .qrSizeActive {
+          background: #eff6ff;
+          color: #1d4ed8;
+          font-weight: 600;
+        }
+        .qrPrintHint {
+          font-size: 0.8125rem;
+          color: #6b7280;
+          margin: 0 0 1rem;
         }
         .qrPrintBtn {
           display: flex;
@@ -239,16 +350,31 @@ export default function PrintInvoiceQRModal({
           border-radius: 8px;
           padding: 0.75rem;
           text-align: center;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+        /* Preview the 256px QR at a compact size on screen; print CSS enlarges it.
+           !important overrides qrcode.react's inline width/height. */
+        .qrPrintCard canvas {
+          width: 128px !important;
+          height: 128px !important;
+        }
+        .qrCardInv {
+          font-weight: 700;
+          font-size: 0.875rem;
+          color: #111827;
+          margin: 0 0 0.125rem;
+        }
+        .qrCardPiece {
+          font-size: 0.75rem;
+          color: #6b7280;
+          margin: 0 0 0.5rem;
         }
         .qrCardLabel {
           font-weight: 600;
           font-size: 0.8125rem;
           margin: 0.5rem 0 0.125rem;
-        }
-        .qrCardSub {
-          font-size: 0.75rem;
-          color: #6b7280;
-          margin: 0;
         }
         .qrCardBrand {
           font-size: 0.6875rem;
