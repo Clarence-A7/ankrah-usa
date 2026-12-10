@@ -16,6 +16,7 @@ import Search from "lucide-react/dist/esm/icons/search";
 import X from "lucide-react/dist/esm/icons/x";
 
 import styles from "../../styles/dashboard.module.css";
+import PriceCalculator from "./PriceCalculator";
 
 interface RateItem {
   id: number;
@@ -365,6 +366,9 @@ export default function PricingPage() {
           </Button>
         </div>
       </div>
+
+      {/* Internal pricing aid — admins only; drives nothing customer-facing by itself */}
+      <PriceCalculator />
 
       {/* Add Form */}
       {showAddForm && (
