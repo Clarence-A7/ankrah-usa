@@ -527,3 +527,129 @@ export async function saveServiceSplit(input: ServiceSplit): Promise<MutationRes
     return { success: false, error: "Could not save the service split." };
   }
 }
+
+// ── Dimensional ("off-list") item pricing ────────────────────────────────────
+// Rate per cubic foot by category, a per-piece minimum, and a rounding step.
+// These drive two things: (a) the internal admin price calculator that helps
+// staff decide fair FIXED prices for listed items, and (b) the customer
+// "my item isn't listed" calculator. Shared with the PHP pickup engine via the
+// same `app_settings` rows (keys other_rate_* / other_min_charge /
+// other_round_step / other_max_dim) so the preview and the charge agree.
+
+export interface OtherItemRates {
+  box: string; // $/cu ft — boxes & totes
+  bag: string; // $/cu ft — bags & soft items
+  furniture: string; // $/cu ft — furniture
+  min: string; // minimum charge per piece, USD
+  step: string; // rounding step, USD ("0" = round to the cent)
+  maxDim: string; // max inches on any one side before "request a quote"
+}
+
+const OTHER_RATE_KEYS = {
+  box: "other_rate_box",
+  bag: "other_rate_bag",
+  furniture: "other_rate_furniture",
+  min: "other_min_charge",
+  step: "other_round_step",
+  maxDim: "other_max_dim",
+} as const;
+
+// Defaults from the pricing brief; baked in so the calculator works before the
+// super admin ever opens the editor (mirrors the commercial-fee defaults).
+const OTHER_RATE_DEFAULTS: OtherItemRates = {
+  box: "18.75",
+  bag: "10",
+  furniture: "9",
+  min: "20",
+  step: "5",
+  maxDim: "96",
+};
+
+const perCuftRate = z
+  .string()
+  .trim()
+  .max(10)
+  .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) > 0, {
+    message: "Each per-cubic-foot rate must be a number greater than 0.",
+  });
+const nonNegMoney = z
+  .string()
+  .trim()
+  .max(12)
+  .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) >= 0, {
+    message: "Must be 0 or a positive number.",
+  });
+const maxDimField = z
+  .string()
+  .trim()
+  .max(6)
+  .refine((v) => v !== "" && !Number.isNaN(Number(v)) && Number(v) >= 12 && Number(v) <= 240, {
+    message: "Max size must be between 12 and 240 inches.",
+  });
+
+const OtherItemRatesSchema = z.object({
+  box: perCuftRate,
+  bag: perCuftRate,
+  furniture: perCuftRate,
+  min: nonNegMoney,
+  step: nonNegMoney,
+  maxDim: maxDimField,
+});
+
+export async function getOtherItemRates(): Promise<OtherItemRates> {
+  const auth = await requireSuperAdmin();
+  // Non-super callers still get the defaults so the read-only calculator works;
+  // only saving is gated below.
+  if (!auth.ok) return OTHER_RATE_DEFAULTS;
+
+  const rows = await db.app_settings.findMany({
+    where: { key: { in: Object.values(OTHER_RATE_KEYS) } },
+  });
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return {
+    box: map.get(OTHER_RATE_KEYS.box) ?? OTHER_RATE_DEFAULTS.box,
+    bag: map.get(OTHER_RATE_KEYS.bag) ?? OTHER_RATE_DEFAULTS.bag,
+    furniture: map.get(OTHER_RATE_KEYS.furniture) ?? OTHER_RATE_DEFAULTS.furniture,
+    min: map.get(OTHER_RATE_KEYS.min) ?? OTHER_RATE_DEFAULTS.min,
+    step: map.get(OTHER_RATE_KEYS.step) ?? OTHER_RATE_DEFAULTS.step,
+    maxDim: map.get(OTHER_RATE_KEYS.maxDim) ?? OTHER_RATE_DEFAULTS.maxDim,
+  };
+}
+
+export async function saveOtherItemRates(input: OtherItemRates): Promise<MutationResult> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const parsed = OtherItemRatesSchema.safeParse({
+    box: (input.box ?? "").trim(),
+    bag: (input.bag ?? "").trim(),
+    furniture: (input.furniture ?? "").trim(),
+    min: (input.min ?? "").trim(),
+    step: (input.step ?? "").trim(),
+    maxDim: (input.maxDim ?? "").trim(),
+  });
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid item-pricing rates." };
+  }
+
+  const entries: Array<[string, string]> = [
+    [OTHER_RATE_KEYS.box, parsed.data.box],
+    [OTHER_RATE_KEYS.bag, parsed.data.bag],
+    [OTHER_RATE_KEYS.furniture, parsed.data.furniture],
+    [OTHER_RATE_KEYS.min, parsed.data.min],
+    [OTHER_RATE_KEYS.step, parsed.data.step],
+    [OTHER_RATE_KEYS.maxDim, parsed.data.maxDim],
+  ];
+
+  try {
+    await db.$transaction(
+      entries.map(([key, value]) =>
+        db.app_settings.upsert({ where: { key }, update: { value }, create: { key, value } }),
+      ),
+    );
+    return { success: true };
+  } catch (error) {
+    console.error("saveOtherItemRates failed:", error); // detail server-side only
+    return { success: false, error: "Could not save the item-pricing rates." };
+  }
+}
