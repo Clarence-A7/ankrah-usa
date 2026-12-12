@@ -1,0 +1,668 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  getCarrierRunState,
+  requestCarrierOtp,
+  verifyCarrierOtp,
+  respondToAgreement,
+  submitCarrierIdentity,
+  submitCarrierSelfie,
+  collectCarrierPickup,
+  type CarrierRunState,
+} from "../../actions/carrier-link";
+
+type Geo = { lat?: number; lng?: number; locationDenied?: boolean };
+async function captureGeo(): Promise<Geo> {
+  if (typeof navigator === "undefined" || !navigator.geolocation) {
+    return { locationDenied: true };
+  }
+  return new Promise<Geo>((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude }),
+      () => resolve({ locationDenied: true }),
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 10000 },
+    );
+  });
+}
+
+const BRAND = "#2e63af";
+const page: React.CSSProperties = {
+  minHeight: "100vh",
+  background: "#f1f5f9",
+  padding: "1rem",
+  display: "flex",
+  justifyContent: "center",
+};
+const card: React.CSSProperties = {
+  width: "100%",
+  maxWidth: 480,
+  background: "white",
+  borderRadius: 14,
+  boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
+  padding: "1.25rem",
+  height: "fit-content",
+};
+const primaryBtn = (disabled: boolean): React.CSSProperties => ({
+  width: "100%",
+  padding: "0.8rem",
+  borderRadius: 9,
+  border: "none",
+  background: disabled ? "#93c5fd" : BRAND,
+  color: "white",
+  fontWeight: 700,
+  fontSize: "1rem",
+  cursor: disabled ? "not-allowed" : "pointer",
+});
+
+export function CarrierLinkClient({ token, declineHint }: { token: string; declineHint: boolean }) {
+  const [state, setState] = useState<CarrierRunState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // otp
+  const [otpSent, setOtpSent] = useState(false);
+  const [code, setCode] = useState("");
+  // identity
+  const [selfie, setSelfie] = useState<string | null>(null);
+  const [license, setLicense] = useState<string | null>(null);
+  // run re-verify
+  const [reverifyFor, setReverifyFor] = useState<string | null>(null);
+  const [reverifySelfie, setReverifySelfie] = useState<string | null>(null);
+  const didAutoSend = useRef(false);
+
+  const refresh = useCallback(async () => {
+    const s = await getCarrierRunState(token);
+    setState(s);
+    return s;
+  }, [token]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // Auto-send the OTP once when the driver lands on the OTP step.
+  useEffect(() => {
+    if (state?.step === "otp" && !otpSent && !didAutoSend.current) {
+      didAutoSend.current = true;
+      sendOtp();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.step]);
+
+  async function sendOtp() {
+    setBusy(true);
+    setError(null);
+    const r = await requestCarrierOtp(token);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error || "Couldn't send the code.");
+      return;
+    }
+    setOtpSent(true);
+    setNotice(`We sent a 6-digit code to ${r.emailMasked ?? "your email"}.`);
+  }
+
+  async function verifyOtp() {
+    setBusy(true);
+    setError(null);
+    const r = await verifyCarrierOtp(token, code);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error || "Invalid code.");
+      return;
+    }
+    setNotice(null);
+    setCode("");
+    await refresh();
+  }
+
+  async function respond(decision: "accept" | "decline") {
+    setBusy(true);
+    setError(null);
+    const r = await respondToAgreement(token, decision);
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error || "Couldn't record your response.");
+      return;
+    }
+    await refresh();
+  }
+
+  async function submitIdentity() {
+    if (!selfie || !license) {
+      setError("Add both a selfie and a photo of your driver's license.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const geo = await captureGeo();
+    const r = await submitCarrierIdentity(token, { selfie, license, ...geo });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error || "Couldn't save your verification.");
+      return;
+    }
+    setSelfie(null);
+    setLicense(null);
+    await refresh();
+  }
+
+  async function doCollect(invoiceId: string) {
+    setBusy(true);
+    setError(null);
+    const geo = await captureGeo();
+    const r = await collectCarrierPickup(token, invoiceId, geo);
+    setBusy(false);
+    if (r.needSelfie) {
+      setReverifyFor(invoiceId);
+      setNotice("It's been a while — take a fresh selfie, then collect.");
+      return;
+    }
+    if (!r.ok) {
+      setError(r.error || "Couldn't record the collection.");
+      return;
+    }
+    await refresh();
+  }
+
+  async function submitReverify() {
+    if (!reverifySelfie) {
+      setError("Take a selfie first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const geo = await captureGeo();
+    const r = await submitCarrierSelfie(token, { selfie: reverifySelfie, ...geo });
+    if (!r.ok) {
+      setBusy(false);
+      setError(r.error || "Couldn't save your selfie.");
+      return;
+    }
+    const target = reverifyFor;
+    setReverifySelfie(null);
+    setReverifyFor(null);
+    setNotice(null);
+    // Retry the collect that triggered the re-verify.
+    if (target) {
+      const geo2 = await captureGeo();
+      const c = await collectCarrierPickup(token, target, geo2);
+      if (!c.ok && !c.needSelfie) setError(c.error || "Couldn't collect.");
+    }
+    setBusy(false);
+    await refresh();
+  }
+
+  // ── render ──────────────────────────────────────────────────────────────
+  if (!state) {
+    return (
+      <div style={page}>
+        <div style={card}>
+          <p style={{ color: "#64748b" }}>Loading…</p>
+        </div>
+      </div>
+    );
+  }
+
+  const banner = (
+    <>
+      {error && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+          {error}
+        </div>
+      )}
+      {notice && !error && (
+        <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+          {notice}
+        </div>
+      )}
+    </>
+  );
+
+  const header = (
+    <div style={{ marginBottom: "1rem" }}>
+      <div style={{ color: BRAND, fontWeight: 800, fontSize: "1.1rem" }}>Ankrah F&amp;L</div>
+      <div style={{ color: "#64748b", fontSize: "0.85rem" }}>Secure pickup run</div>
+    </div>
+  );
+
+  if (state.step === "dead") {
+    const msg: Record<string, string> = {
+      invalid: "This link isn't valid.",
+      expired: "This link has expired. Please contact Ankrah F&L.",
+      revoked: "This assignment has been reassigned and is no longer active.",
+      declined: "This assignment was declined.",
+      completed: "This run is complete. Thank you!",
+    };
+    return (
+      <div style={page}>
+        <div style={card}>
+          {header}
+          <p style={{ color: "#334155" }}>{msg[state.deadReason ?? "invalid"]}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.step === "otp") {
+    return (
+      <div style={page}>
+        <div style={card}>
+          {header}
+          {banner}
+          <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Verify it&apos;s you</h2>
+          <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1rem" }}>
+            Enter the 6-digit code we emailed to {state.emailMasked}.
+          </p>
+          <input
+            inputMode="numeric"
+            maxLength={6}
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+            placeholder="000000"
+            style={{ width: "100%", padding: "0.8rem", fontSize: "1.5rem", letterSpacing: "0.5rem", textAlign: "center", borderRadius: 9, border: "1px solid #cbd5e1", marginBottom: "0.8rem", boxSizing: "border-box" }}
+          />
+          <button style={primaryBtn(busy || code.length !== 6)} disabled={busy || code.length !== 6} onClick={verifyOtp}>
+            {busy ? "Checking…" : "Verify"}
+          </button>
+          <button
+            onClick={sendOtp}
+            disabled={busy}
+            style={{ width: "100%", marginTop: "0.6rem", background: "none", border: "none", color: BRAND, fontWeight: 600, cursor: "pointer", fontSize: "0.9rem" }}
+          >
+            {otpSent ? "Resend code" : "Send code"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.step === "agreement") {
+    const amt = state.agreement?.amount;
+    return (
+      <div style={page}>
+        <div style={card}>
+          {header}
+          {banner}
+          <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Hi {state.driverName}</h2>
+          <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+            {state.summary?.count ?? 0} pickup{(state.summary?.count ?? 0) === 1 ? "" : "s"}
+            {state.summary && state.summary.areas.length ? ` in ${state.summary.areas.join(", ")}` : ""}. Addresses appear after you accept and verify.
+          </p>
+          {declineHint && (
+            <p style={{ color: "#9a3412", fontSize: "0.85rem", margin: "0 0 0.8rem" }}>
+              You can decline below if you can&apos;t take this run.
+            </p>
+          )}
+          <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "0.9rem", marginBottom: "0.9rem" }}>
+            <div style={{ fontWeight: 700, marginBottom: "0.3rem" }}>Agreed payment</div>
+            <div style={{ fontSize: "1.4rem", fontWeight: 800, color: BRAND }}>
+              {amt == null ? "As agreed" : `$${amt.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+            </div>
+          </div>
+          <div style={{ maxHeight: 260, overflowY: "auto", whiteSpace: "pre-wrap", fontSize: "0.85rem", color: "#334155", background: "#fff", border: "1px solid #e2e8f0", borderRadius: 10, padding: "0.9rem", marginBottom: "1rem" }}>
+            {state.agreement?.text}
+          </div>
+          <button style={primaryBtn(busy)} disabled={busy} onClick={() => respond("accept")}>
+            {busy ? "Working…" : "Accept assignment"}
+          </button>
+          <button
+            onClick={() => respond("decline")}
+            disabled={busy}
+            style={{ width: "100%", marginTop: "0.6rem", background: "white", border: "1px solid #fecaca", color: "#b91c1c", fontWeight: 700, cursor: "pointer", fontSize: "0.95rem", padding: "0.7rem", borderRadius: 9 }}
+          >
+            Decline
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.step === "identity") {
+    return (
+      <div style={page}>
+        <div style={card}>
+          {header}
+          {banner}
+          <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Verify your identity</h2>
+          <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1rem" }}>
+            Record a live selfie — you&apos;ll be guided to turn your head left and right — and
+            photograph your driver&apos;s license. Both use your camera; done once for the run.
+          </p>
+
+          <LiveCapture mode="selfie" label="Live selfie" value={selfie} onCapture={setSelfie} onClear={() => setSelfie(null)} />
+          <LiveCapture mode="document" label="Driver's license" value={license} onCapture={setLicense} onClear={() => setLicense(null)} />
+
+          <button style={{ ...primaryBtn(busy || !selfie || !license), marginTop: "0.4rem" }} disabled={busy || !selfie || !license} onClick={submitIdentity}>
+            {busy ? "Saving…" : "Continue"}
+          </button>
+          <p style={{ color: "#94a3b8", fontSize: "0.78rem", marginTop: "0.6rem" }}>
+            We&apos;ll ask for your location when you continue, to confirm pickups.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // step === "run"
+  const pickups = state.pickups ?? [];
+  const pending = pickups.filter((p) => p.status === "Pending Pickup");
+  const done = pickups.filter((p) => p.status !== "Pending Pickup");
+
+  return (
+    <div style={page}>
+      <div style={card}>
+        {header}
+        {banner}
+        <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Your pickups</h2>
+        <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1rem" }}>
+          {pending.length} to collect{done.length ? ` · ${done.length} done` : ""}.
+        </p>
+
+        {reverifyFor && (
+          <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: "0.9rem", marginBottom: "1rem" }}>
+            <div style={{ fontWeight: 700, color: "#9a3412", marginBottom: "0.5rem" }}>Quick re-check</div>
+            <LiveCapture mode="selfie" label="Fresh live selfie" value={reverifySelfie} onCapture={setReverifySelfie} onClear={() => setReverifySelfie(null)} />
+            <button style={primaryBtn(busy || !reverifySelfie)} disabled={busy || !reverifySelfie} onClick={submitReverify}>
+              {busy ? "Working…" : "Submit & collect"}
+            </button>
+          </div>
+        )}
+
+        {pending.map((p) => (
+          <PickupCard key={p.id} p={p} busy={busy} onCollect={() => doCollect(p.id)} />
+        ))}
+
+        {done.map((p) => (
+          <PickupCard key={p.id} p={p} busy={busy} done />
+        ))}
+
+        {pickups.length === 0 && <p style={{ color: "#64748b" }}>No pickups on this run.</p>}
+      </div>
+    </div>
+  );
+}
+
+// ── Live camera capture (no file upload) ─────────────────────────────────────
+// Camera-only (getUserMedia) for BOTH the selfie and the licence — there is
+// deliberately no file input, so a saved image can't be substituted. The selfie
+// guides the driver through three angles (centre, left, right) composed into one
+// image, which also acts as a simple liveness check; the licence is a single
+// rear-camera frame (not mirrored, so the text stays readable). Visual match
+// only, no biometric API. Requires a secure context — fine on https / localhost.
+type CaptureMode = "selfie" | "document";
+
+const SELFIE_STEPS = [
+  { prompt: "Look straight at the camera", hint: "Face forward in good light." },
+  { prompt: "Turn your head to your LEFT", hint: "Keep your face visible, then capture." },
+  { prompt: "Turn your head to your RIGHT", hint: "Hold steady, then capture." },
+];
+const DOC_STEPS = [
+  { prompt: "Photograph your driver's license", hint: "Fill the frame; keep it sharp and readable." },
+];
+
+function LiveCapture({
+  label,
+  value,
+  onCapture,
+  onClear,
+  mode,
+}: {
+  label: string;
+  value: string | null;
+  onCapture: (dataUrl: string) => void;
+  onClear: () => void;
+  mode: CaptureMode;
+}) {
+  const steps = mode === "selfie" ? SELFIE_STEPS : DOC_STEPS;
+  const frameWidth = mode === "selfie" ? 320 : 1024;
+  const mirror = mode === "selfie";
+  const boxAspect = mode === "selfie" ? "1 / 1" : "4 / 3";
+  const startLabel = mode === "selfie" ? "📷 Start live selfie" : "📷 Photograph license";
+  const retakeLabel = mode === "selfie" ? "Retake live selfie" : "Retake photo";
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [active, setActive] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [shots, setShots] = useState<string[]>([]);
+  const [camErr, setCamErr] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [composing, setComposing] = useState(false);
+
+  const stop = useCallback(() => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setActive(false);
+    setReady(false);
+  }, []);
+
+  // Always release the camera when the component goes away.
+  useEffect(() => () => stop(), [stop]);
+
+  // Attach the stream once the <video> is in the DOM.
+  useEffect(() => {
+    if (active && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [active]);
+
+  async function start() {
+    setCamErr(null);
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCamErr("This device/browser can't open the camera. Use a phone or a browser that allows camera access.");
+      return;
+    }
+    setStarting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video:
+          mode === "selfie"
+            ? { facingMode: "user", width: { ideal: 640 }, height: { ideal: 640 } }
+            : { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setShots([]);
+      setStepIdx(0);
+      setActive(true);
+    } catch {
+      setCamErr("Camera access is required for the live selfie. Please allow camera access and try again.");
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function compose(frames: string[]) {
+    setComposing(true);
+    try {
+      const imgs = await Promise.all(
+        frames.map(
+          (src) =>
+            new Promise<HTMLImageElement>((res, rej) => {
+              const i = new Image();
+              i.onload = () => res(i);
+              i.onerror = () => rej(new Error("decode"));
+              i.src = src;
+            }),
+        ),
+      );
+      const h = Math.max(...imgs.map((i) => i.height));
+      const w = imgs.reduce((a, i) => a + i.width, 0);
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, w, h);
+        let x = 0;
+        for (const i of imgs) {
+          ctx.drawImage(i, x, 0);
+          x += i.width;
+        }
+      }
+      stop();
+      onCapture(c.toDataURL("image/jpeg", mode === "selfie" ? 0.75 : 0.85));
+    } catch {
+      setCamErr("Couldn't save the selfie. Please retake.");
+    } finally {
+      setComposing(false);
+    }
+  }
+
+  function capture() {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return;
+    const w = frameWidth;
+    const hh = Math.round((v.videoHeight / v.videoWidth) * w) || w;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = hh;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(v, 0, 0, w, hh);
+    const next = [...shots, c.toDataURL("image/jpeg", mode === "selfie" ? 0.82 : 0.85)];
+    setShots(next);
+    if (next.length >= steps.length) compose(next);
+    else setStepIdx(next.length);
+  }
+
+  // Already captured → show the montage with a retake.
+  if (value) {
+    return (
+      <div style={{ marginBottom: "0.9rem" }}>
+        <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#475569", marginBottom: "0.35rem" }}>{label}</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={value} alt={label} style={{ width: "100%", maxHeight: 180, objectFit: "contain", borderRadius: 10, border: "1px solid #e2e8f0", background: "#0f172a" }} />
+          <button
+            type="button"
+            onClick={() => {
+              onClear();
+              start();
+            }}
+            style={{ alignSelf: "flex-start", background: "none", border: "none", color: "#2563eb", fontSize: "0.82rem", fontWeight: 600, cursor: "pointer", padding: 0 }}
+          >
+            {retakeLabel}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ marginBottom: "0.9rem" }}>
+      <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#475569", marginBottom: "0.35rem" }}>{label}</div>
+
+      {camErr && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", borderRadius: 8, padding: "0.5rem 0.7rem", fontSize: "0.82rem", marginBottom: "0.5rem" }}>
+          {camErr}
+        </div>
+      )}
+
+      {!active ? (
+        <button
+          type="button"
+          onClick={start}
+          disabled={starting}
+          style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "0.5rem", width: "100%", padding: "1.2rem", border: "1.5px dashed #cbd5e1", borderRadius: 10, background: "#f8fafc", color: "#475569", fontWeight: 600, cursor: starting ? "wait" : "pointer" }}
+        >
+          {starting ? "Opening camera…" : startLabel}
+        </button>
+      ) : (
+        <div>
+          <div style={{ position: "relative", borderRadius: 10, overflow: "hidden", background: "#0f172a", aspectRatio: boxAspect }}>
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              onPlaying={() => setReady(true)}
+              style={{ width: "100%", height: "100%", objectFit: "cover", transform: mirror ? "scaleX(-1)" : "none" }}
+            />
+            <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, background: "linear-gradient(transparent, rgba(0,0,0,0.65))", color: "white", padding: "0.8rem 0.7rem 0.6rem" }}>
+              <div style={{ fontWeight: 800, fontSize: "0.98rem" }}>
+                {steps[stepIdx].prompt}
+              </div>
+              <div style={{ fontSize: "0.78rem", opacity: 0.9 }}>
+                {steps[stepIdx].hint}
+                {steps.length > 1 ? ` · Step ${stepIdx + 1} of ${steps.length}` : ""}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.5rem" }}>
+            <button
+              type="button"
+              onClick={capture}
+              disabled={!ready || composing}
+              style={{ flex: 1, padding: "0.7rem", borderRadius: 9, border: "none", background: !ready || composing ? "#93c5fd" : BRAND, color: "white", fontWeight: 700, cursor: !ready || composing ? "not-allowed" : "pointer" }}
+            >
+              {composing ? "Saving…" : !ready ? "Starting…" : steps.length > 1 ? `Capture ${stepIdx + 1}/${steps.length}` : "Capture photo"}
+            </button>
+            <button
+              type="button"
+              onClick={stop}
+              style={{ padding: "0.7rem 0.9rem", borderRadius: 9, border: "1px solid #cbd5e1", background: "white", color: "#475569", fontWeight: 600, cursor: "pointer" }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PickupCard({
+  p,
+  busy,
+  onCollect,
+  done,
+}: {
+  p: NonNullable<CarrierRunState["pickups"]>[number];
+  busy: boolean;
+  onCollect?: () => void;
+  done?: boolean;
+}) {
+  const address = [p.street, p.city, p.state, p.zip].filter(Boolean).join(", ");
+  const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address)}`;
+  return (
+    <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: "0.9rem", marginBottom: "0.8rem", opacity: done ? 0.7 : 1 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+        <span style={{ fontWeight: 700 }}>{p.invoiceNumber}</span>
+        {done && <span style={{ color: "#15803d", fontSize: "0.8rem", fontWeight: 700 }}>✓ {p.status}</span>}
+      </div>
+      <div style={{ color: "#334155", fontSize: "0.9rem", margin: "0.25rem 0" }}>{p.consignerName}</div>
+      <div style={{ color: "#64748b", fontSize: "0.88rem" }}>{address || "Address unavailable"}</div>
+      {p.items.length > 0 && (
+        <ul style={{ margin: "0.5rem 0 0", paddingLeft: "1.1rem", color: "#475569", fontSize: "0.85rem" }}>
+          {p.items.map((it, i) => (
+            <li key={i}>
+              {it.itemType} · qty {it.quantity}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!done && (
+        <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.8rem", flexWrap: "wrap" }}>
+          <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center", padding: "0.6rem", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.88rem" }}>
+            Navigate
+          </a>
+          {p.consignerPhone && (
+            <a href={`tel:${p.consignerPhone}`} style={{ flex: 1, textAlign: "center", padding: "0.6rem", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.88rem" }}>
+              Call
+            </a>
+          )}
+          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.6rem", borderRadius: 8, border: "none", background: busy ? "#93c5fd" : "#16a34a", color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.88rem" }}>
+            Collect
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

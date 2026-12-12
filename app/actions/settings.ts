@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
+import { getCarrierConfig, CARRIER_KEYS } from "../lib/carrier";
 
 // Global company settings stored as key/value rows in `app_settings`, shared
 // with the PHP pickup endpoints (same DB). First use: the pickup hub origin
@@ -651,5 +652,76 @@ export async function saveOtherItemRates(input: OtherItemRates): Promise<Mutatio
   } catch (error) {
     console.error("saveOtherItemRates failed:", error); // detail server-side only
     return { success: false, error: "Could not save the item-pricing rates." };
+  }
+}
+
+// ── Contracted-carrier pickup settings ───────────────────────────────────────
+// The selfie re-verify interval (minutes) and the carrier agreement text +
+// version shown to ad-hoc drivers on the one-time link. Read without the
+// super-admin gate by the dispatch + driver flows via lib/carrier
+// (getCarrierConfig); saving here is super-admin only.
+
+export interface CarrierSettings {
+  reverifyMinutes: string; // minutes between required selfies (1–1440)
+  agreementText: string;
+  agreementVersion: string;
+}
+
+const CarrierSettingsSchema = z.object({
+  reverifyMinutes: z
+    .string()
+    .trim()
+    .max(5)
+    .refine((v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1440, {
+      message: "Re-verify interval must be a whole number of minutes between 1 and 1440.",
+    }),
+  agreementText: z
+    .string()
+    .trim()
+    .min(10, { message: "The agreement text is too short." })
+    .max(8000, { message: "The agreement text is too long." }),
+  agreementVersion: z.string().trim().min(1).max(20),
+});
+
+export async function getCarrierSettings(): Promise<CarrierSettings> {
+  // Readable by any admin viewing the page; getCarrierConfig falls back to the
+  // baked-in defaults when nothing is stored yet.
+  const cfg = await getCarrierConfig();
+  return {
+    reverifyMinutes: String(cfg.reverifyMinutes),
+    agreementText: cfg.agreementText,
+    agreementVersion: cfg.agreementVersion,
+  };
+}
+
+export async function saveCarrierSettings(input: CarrierSettings): Promise<MutationResult> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const parsed = CarrierSettingsSchema.safeParse({
+    reverifyMinutes: (input.reverifyMinutes ?? "").trim(),
+    agreementText: (input.agreementText ?? "").trim(),
+    agreementVersion: (input.agreementVersion ?? "").trim(),
+  });
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid carrier settings." };
+  }
+
+  const entries: Array<[string, string]> = [
+    [CARRIER_KEYS.reverifyMinutes, parsed.data.reverifyMinutes],
+    [CARRIER_KEYS.agreementText, parsed.data.agreementText],
+    [CARRIER_KEYS.agreementVersion, parsed.data.agreementVersion],
+  ];
+
+  try {
+    await db.$transaction(
+      entries.map(([key, value]) =>
+        db.app_settings.upsert({ where: { key }, update: { value }, create: { key, value } }),
+      ),
+    );
+    return { success: true };
+  } catch (error) {
+    console.error("saveCarrierSettings failed:", error); // detail server-side only
+    return { success: false, error: "Could not save the carrier settings." };
   }
 }

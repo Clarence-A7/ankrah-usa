@@ -1,0 +1,289 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import {
+  listCarrierDispatches,
+  getCarrierDispatchDetail,
+  type CarrierDispatchRow,
+  type CarrierDispatchDetail,
+} from "../../../actions/carrier-admin";
+
+const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
+  pending_accept: { bg: "#fff7ed", text: "#c2410c" },
+  accepted: { bg: "#eff6ff", text: "#1d4ed8" },
+  completed: { bg: "#f0fdf4", text: "#15803d" },
+  declined: { bg: "#fef2f2", text: "#b91c1c" },
+  revoked: { bg: "#f3f4f6", text: "#6b7280" },
+  expired: { bg: "#f3f4f6", text: "#6b7280" },
+};
+
+function StatusPill({ status }: { status: string }) {
+  const c = STATUS_COLORS[status] ?? { bg: "#f3f4f6", text: "#374151" };
+  return (
+    <span style={{ background: c.bg, color: c.text, borderRadius: 9999, padding: "0.15rem 0.6rem", fontSize: "0.72rem", fontWeight: 700 }}>
+      {status.replace(/_/g, " ")}
+    </span>
+  );
+}
+
+function fmt(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function money(n: number | null): string {
+  return n == null ? "—" : `$${n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export default function CarriersClient() {
+  const [rows, setRows] = useState<CarrierDispatchRow[]>([]);
+  const [q, setQ] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [detail, setDetail] = useState<CarrierDispatchDetail | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+
+  useEffect(() => {
+    let cancel = false;
+    setLoading(true);
+    const t = setTimeout(() => {
+      listCarrierDispatches(q)
+        .then((r) => {
+          if (!cancel) setRows(r);
+        })
+        .finally(() => {
+          if (!cancel) setLoading(false);
+        });
+    }, 250);
+    return () => {
+      cancel = true;
+      clearTimeout(t);
+    };
+  }, [q]);
+
+  async function openDetail(id: string) {
+    setLoadingDetail(true);
+    const d = await getCarrierDispatchDetail(id);
+    setLoadingDetail(false);
+    setDetail(d);
+  }
+
+  return (
+    <div style={{ padding: "2rem" }}>
+      <h1 style={{ fontSize: "1.5rem", color: "#2e63af", margin: "0 0 0.25rem" }}>Contracted Carriers</h1>
+      <p style={{ color: "#6b7280", fontSize: "0.9rem", margin: "0 0 1rem" }}>
+        Ad-hoc carrier pickup runs — agreements, insurance, and the identity/location captures made during pickup.
+      </p>
+
+      <input
+        type="text"
+        value={q}
+        onChange={(e) => setQ(e.target.value)}
+        placeholder="Search driver, company, phone, email, or plate"
+        style={{ width: "100%", maxWidth: 420, padding: "0.5rem 0.75rem", borderRadius: 8, border: "1px solid #d1d5db", marginBottom: "1rem" }}
+      />
+
+      {loading ? (
+        <p style={{ color: "#6b7280" }}>Loading…</p>
+      ) : rows.length === 0 ? (
+        <p style={{ color: "#6b7280" }}>No contracted-carrier dispatches yet.</p>
+      ) : (
+        <div style={{ overflowX: "auto", border: "1px solid #e5e7eb", borderRadius: 10 }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+            <thead>
+              <tr style={{ background: "#f9fafb", textAlign: "left", color: "#6b7280" }}>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Driver</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Company</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Plate</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Pickups</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Payout</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Agreement</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Status</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}>Dispatched</th>
+                <th style={{ padding: "0.6rem 0.8rem" }}></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} style={{ borderTop: "1px solid #f1f5f9" }}>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>
+                    <div style={{ fontWeight: 600 }}>{r.driverName}</div>
+                    <div style={{ color: "#94a3b8", fontSize: "0.78rem" }}>{r.driverPhone}</div>
+                  </td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>{r.carrierCompany || "—"}</td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>{r.plate}</td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>{r.pickupCount}</td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>{money(r.agreedAmount)}</td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>
+                    <span style={{ color: r.agreementStatus === "accepted" ? "#15803d" : r.agreementStatus === "declined" ? "#b91c1c" : "#c2410c", fontWeight: 600 }}>
+                      {r.agreementStatus}
+                    </span>
+                  </td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>
+                    <StatusPill status={r.status} />
+                  </td>
+                  <td style={{ padding: "0.6rem 0.8rem", color: "#64748b" }}>{fmt(r.createdAt)}</td>
+                  <td style={{ padding: "0.6rem 0.8rem" }}>
+                    <button onClick={() => openDetail(r.id)} style={{ background: "none", border: "none", color: "#2563eb", fontWeight: 600, cursor: "pointer" }}>
+                      View
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {(detail || loadingDetail) && (
+        <DetailModal detail={detail} loading={loadingDetail} onClose={() => setDetail(null)} />
+      )}
+    </div>
+  );
+}
+
+function DetailModal({
+  detail,
+  loading,
+  onClose,
+}: {
+  detail: CarrierDispatchDetail | null;
+  loading: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <div
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", justifyContent: "center", alignItems: "flex-start", padding: "2rem 1rem", zIndex: 1000, overflowY: "auto" }}
+      onClick={onClose}
+    >
+      <div style={{ background: "white", borderRadius: 12, padding: "1.5rem", width: 640, maxWidth: "95vw" }} onClick={(e) => e.stopPropagation()}>
+        {loading || !detail ? (
+          <p style={{ color: "#6b7280" }}>Loading…</p>
+        ) : (
+          <>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: "1rem" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: "1.2rem" }}>{detail.driverName}</h2>
+                <div style={{ color: "#64748b", fontSize: "0.85rem" }}>
+                  {detail.carrierCompany ? `${detail.carrierCompany} · ` : ""}
+                  {detail.driverPhone} · {detail.driverEmail}
+                </div>
+              </div>
+              <StatusPill status={detail.status} />
+            </div>
+
+            <div style={{ display: "flex", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+              {detail.driverPhotoUrl && (
+                <Figure label="Driver photo" src={detail.driverPhotoUrl} />
+              )}
+              {detail.driverLicenseUrl && (
+                <Figure label="License front (on file)" src={detail.driverLicenseUrl} />
+              )}
+              {detail.driverLicenseBackUrl && (
+                <Figure label="License back (on file)" src={detail.driverLicenseBackUrl} />
+              )}
+              {detail.licensePhotoUrl && <Figure label="License (at pickup)" src={detail.licensePhotoUrl} />}
+              {detail.coiUrl && <Figure label="COI" src={detail.coiUrl} />}
+            </div>
+
+            <Section title="Vehicle">
+              <KV k="Truck" v={detail.truck || "—"} />
+              <KV k="Plate" v={detail.plate} />
+              <KV k="VIN" v={detail.vin || "—"} />
+              <KV k="MC/DOT #" v={detail.mcDotNumber || "—"} />
+            </Section>
+
+            <Section title="Insurance (COI)">
+              <KV k="Insurer" v={detail.coiInsurer || "—"} />
+              <KV k="Policy #" v={detail.coiPolicyNumber || "—"} />
+              <KV k="Expiry" v={detail.coiExpiry ? fmt(detail.coiExpiry) : "—"} />
+            </Section>
+
+            <Section title="Agreement">
+              <KV k="Status" v={detail.agreementStatus} />
+              <KV k="Agreed payout" v={money(detail.agreedAmount)} />
+              <KV k="Version" v={detail.agreementVersion || "—"} />
+              <KV k="Accepted" v={fmt(detail.agreementAcceptedAt)} />
+              <KV k="From IP" v={detail.agreementIp || "—"} />
+              {detail.agreementText && (
+                <div style={{ marginTop: "0.5rem", whiteSpace: "pre-wrap", fontSize: "0.8rem", color: "#475569", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: "0.7rem", maxHeight: 180, overflowY: "auto" }}>
+                  {detail.agreementText}
+                </div>
+              )}
+            </Section>
+
+            <Section title={`Pickups (${detail.invoices.length})`}>
+              {detail.invoices.map((i) => (
+                <div key={i.id} style={{ display: "flex", justifyContent: "space-between", padding: "0.3rem 0", borderBottom: "1px solid #f1f5f9", fontSize: "0.85rem" }}>
+                  <span>
+                    <strong>{i.invoiceNumber}</strong> · {i.consignerName}
+                    {i.pickupCity ? ` · ${i.pickupCity}` : ""}
+                  </span>
+                  <span style={{ color: "#64748b" }}>{i.status}</span>
+                </div>
+              ))}
+              {detail.invoices.length === 0 && <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>No pickups currently linked.</div>}
+            </Section>
+
+            <Section title={`Captures (${detail.captures.length})`}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: "0.6rem" }}>
+                {detail.captures.map((c) => (
+                  <div key={c.id} style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: "0.4rem" }}>
+                    <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "capitalize" }}>{c.kind.replace(/_/g, " ")}</div>
+                    {c.photo && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={c.photo} alt={c.kind} style={{ width: "100%", height: 90, objectFit: "cover", borderRadius: 6, margin: "0.3rem 0" }} />
+                    )}
+                    <div style={{ fontSize: "0.72rem", color: "#94a3b8" }}>{fmt(c.capturedAt)}</div>
+                    {c.lat != null && c.lng != null ? (
+                      <a href={`https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}`} target="_blank" rel="noreferrer" style={{ fontSize: "0.72rem", color: "#2563eb" }}>
+                        View location
+                      </a>
+                    ) : c.locationDenied ? (
+                      <div style={{ fontSize: "0.72rem", color: "#c2410c" }}>Location blocked</div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              {detail.captures.length === 0 && <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>No captures yet.</div>}
+            </Section>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "1rem" }}>
+              <button onClick={onClose} style={{ padding: "0.5rem 1.1rem", borderRadius: 8, border: "none", background: "#2563eb", color: "white", fontWeight: 600, cursor: "pointer" }}>
+                Close
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ marginBottom: "1rem" }}>
+      <div style={{ fontSize: "0.78rem", fontWeight: 800, color: "#94a3b8", textTransform: "uppercase", letterSpacing: "0.04em", marginBottom: "0.4rem" }}>{title}</div>
+      {children}
+    </div>
+  );
+}
+
+function KV({ k, v }: { k: string; v: string }) {
+  return (
+    <div style={{ display: "flex", gap: "0.5rem", fontSize: "0.85rem", padding: "0.15rem 0" }}>
+      <span style={{ color: "#94a3b8", minWidth: 110 }}>{k}</span>
+      <span style={{ color: "#334155" }}>{v}</span>
+    </div>
+  );
+}
+
+function Figure({ label, src }: { label: string; src: string }) {
+  return (
+    <div style={{ textAlign: "center" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={label} style={{ width: 150, height: 110, objectFit: "cover", borderRadius: 8, border: "1px solid #e2e8f0" }} />
+      <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: "0.2rem" }}>{label}</div>
+    </div>
+  );
+}

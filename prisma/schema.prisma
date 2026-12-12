@@ -51,70 +51,76 @@ model Container {
 }
 
 model Invoice {
-  id              String          @id @default(uuid())
-  invoiceNumber   String          @unique
-  destinationCity String
-  amountDue       Decimal         @db.Decimal(10, 2)
-  loadStatus      String
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  containerId     String?
-  amountPaid      Decimal         @default(0.00) @db.Decimal(10, 2)
-  consigneeName   String
-  consigneePhone  String
-  consignerEmail  String
-  consignerName   String
-  consignerPhone  String
-  customerCode    String?         @default("GUEST") @db.VarChar(50)
-  deliveredAt     DateTime?
-  deliveryDriver  String?         @db.VarChar(50)
-  dispatchedAt    DateTime?
+  id                    String            @id @default(uuid())
+  invoiceNumber         String            @unique
+  destinationCity       String
+  amountDue             Decimal           @db.Decimal(10, 2)
+  loadStatus            String
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  containerId           String?
+  amountPaid            Decimal           @default(0.00) @db.Decimal(10, 2)
+  consigneeName         String
+  consigneePhone        String
+  consignerEmail        String
+  consignerName         String
+  consignerPhone        String
+  customerCode          String?           @default("GUEST") @db.VarChar(50)
+  deliveredAt           DateTime?
+  deliveryDriver        String?           @db.VarChar(50)
+  dispatchedAt          DateTime?
   // First-mile pickup scheduling (admin-set). scheduledPickupBy = users.id of
   // the admin who last set it; scheduledPickupSetAt = when it was last set.
   // Changes are also appended to StatusHistory for a full audit trail.
-  scheduledPickupAt    DateTime?
-  scheduledPickupBy    String?    @db.VarChar(50)
-  scheduledPickupSetAt DateTime?
-  pickupCity      String?         @db.VarChar(100)
-  pickupDriver    String?         @db.VarChar(50)
-  pickupState     String?         @db.VarChar(100)
-  pickupStreet    String?
-  pickupZip       String?         @db.VarChar(20)
-  shipmentMode    String?         @db.VarChar(20)
-  status          String
+  scheduledPickupAt     DateTime?
+  scheduledPickupBy     String?           @db.VarChar(50)
+  scheduledPickupSetAt  DateTime?
+  pickupCity            String?           @db.VarChar(100)
+  pickupDriver          String?           @db.VarChar(50)
+  pickupState           String?           @db.VarChar(100)
+  pickupStreet          String?
+  pickupZip             String?           @db.VarChar(20)
+  shipmentMode          String?           @db.VarChar(20)
+  status                String
+  // Contracted-carrier first-mile pickup: when a pickup is dispatched to an
+  // ad-hoc carrier (not an employed o_driver), this links the invoice to the
+  // CarrierDispatch "run". Employed pickups keep using `pickupDriver`.
+  carrierDispatchId     String?
   // ── Compliance: OFAC/CSL denied-party screening (flag & gate dispatch) ──
   // screeningStatus: pending | clear | review | cleared | blocked.
   // A shipment may only be dispatched (origin pickup or delivery) when this is
   // clear or cleared; anything else holds it for compliance review.
-  screeningStatus       String?   @default("pending") @db.VarChar(20)
+  screeningStatus       String?           @default("pending") @db.VarChar(20)
   screeningCheckedAt    DateTime?
-  screeningReviewedById String?   @db.VarChar(50)
+  screeningReviewedById String?           @db.VarChar(50)
   screeningReviewedAt   DateTime?
   // ── Compliance: in-person photo-ID check for high-value shipments (>= $5,000) ──
   // idCheckStatus: not_required | required | verified.
-  idCheckStatus String?   @default("not_required") @db.VarChar(20)
-  idCheckedById String?   @db.VarChar(50)
-  idCheckedAt   DateTime?
+  idCheckStatus         String?           @default("not_required") @db.VarChar(20)
+  idCheckedById         String?           @db.VarChar(50)
+  idCheckedAt           DateTime?
   // Discount code applied to this booking (if any), recorded so the paid-
   // confirmation endpoints can log the redemption. The money itself is a
   // negative `items` line, same as the automatic discount.
-  discountCode  String?   @db.VarChar(40)
+  discountCode          String?           @db.VarChar(40)
   // Personal effects vs commercial goods. Commercial shipments carry a declared
   // value (ad-valorem handling charge, a positive `items` line) and ship under
   // distinct commercial terms. Shown on the invoice + confirmation email.
-  contentType   String?   @default("personal") @db.VarChar(16)
-  declaredValue Decimal?  @db.Decimal(12, 2)
-  admin_charges    admin_charges[]
-  container        Container?        @relation(fields: [containerId], references: [id], onDelete: Cascade)
-  items            ManifestItem[]
-  statusHistory    StatusHistory[]
-  deliveryProof    DeliveryProof?
-  screeningResults ScreeningResult[]
+  contentType           String?           @default("personal") @db.VarChar(16)
+  declaredValue         Decimal?          @db.Decimal(12, 2)
+  admin_charges         admin_charges[]
+  container             Container?        @relation(fields: [containerId], references: [id], onDelete: Cascade)
+  items                 ManifestItem[]
+  statusHistory         StatusHistory[]
+  deliveryProof         DeliveryProof?
+  screeningResults      ScreeningResult[]
+  carrierDispatch       CarrierDispatch?  @relation(fields: [carrierDispatchId], references: [id])
 
   @@index([containerId], map: "invoices_containerId_fkey")
   @@index([screeningStatus], map: "idx_invoices_screeningStatus")
   @@index([deliveryDriver])
   @@index([pickupDriver], map: "invoices_assignedDriver_idx")
+  @@index([carrierDispatchId], map: "invoices_carrierDispatchId_idx")
   @@map("invoices")
 }
 
@@ -153,22 +159,22 @@ model Rate {
 }
 
 model customers {
-  id            String   @id
-  customerCode  String   @unique(map: "Customer_customerCode_key") @db.VarChar(20)
-  firstName     String   @db.VarChar(100)
-  lastName      String   @db.VarChar(100)
-  email         String   @unique(map: "Customer_email_key")
-  passwordHash  String   @db.VarChar(255)
-  token         String?  @db.VarChar(255)
+  id             String    @id
+  customerCode   String    @unique(map: "Customer_customerCode_key") @db.VarChar(20)
+  firstName      String    @db.VarChar(100)
+  lastName       String    @db.VarChar(100)
+  email          String    @unique(map: "Customer_email_key")
+  passwordHash   String    @db.VarChar(255)
+  token          String?   @db.VarChar(255)
   tokenExpiresAt DateTime? @db.DateTime(3)
-  phone         String   @db.VarChar(20)
-  streetAddress String?  @db.VarChar(255)
-  city          String?  @db.VarChar(100)
-  state         String?  @db.VarChar(50)
-  zipCode       String?  @db.VarChar(20)
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now()) @db.Timestamp(3)
-  updatedAt     DateTime @default(now()) @db.Timestamp(3)
+  phone          String    @db.VarChar(20)
+  streetAddress  String?   @db.VarChar(255)
+  city           String?   @db.VarChar(100)
+  state          String?   @db.VarChar(50)
+  zipCode        String?   @db.VarChar(20)
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @db.Timestamp(3)
+  updatedAt      DateTime  @default(now()) @db.Timestamp(3)
 }
 
 model StatusHistory {
@@ -199,35 +205,35 @@ model DeliveryProof {
 }
 
 model VehicleQuoteRequest {
-  id                  String             @id @db.VarChar(24)
-  referenceNumber     String             @unique(map: "uniq_reference_number") @db.VarChar(20)
-  requesterName       String             @db.VarChar(255)
-  requesterEmail      String             @db.VarChar(255)
-  requesterPhone      String             @db.VarChar(30)
-  vehicleYear         Int                @db.SmallInt
-  vehicleMake         String             @db.VarChar(100)
-  vehicleModel        String             @db.VarChar(100)
-  vin                 String             @db.VarChar(17)
-  mileage             Int?
-  titleStatus         VehicleTitleStatus
-  isLeftHandDrive     Boolean            @default(true)
-  vehicleImageUrl     String?            @db.LongText
-  pickupStreet        String             @db.VarChar(255)
-  pickupCity          String             @db.VarChar(100)
-  pickupState         String             @db.VarChar(100)
-  pickupZip           String             @db.VarChar(20)
-  destinationCity     String             @db.VarChar(100)
-  notes               String?            @db.Text
-  customerCode        String             @default("GUEST") @db.VarChar(50)
-  status              VehicleQuoteStatus @default(new)
-  bookedInvoiceNumber String?
-  quotedAmount        Decimal?           @db.Decimal(10, 2)
-  quotedAt            DateTime?          @db.DateTime(0)
-  quotedById          String?            @db.VarChar(50)
-  createdAt           DateTime           @default(now()) @db.DateTime(0)
-  updatedAt           DateTime           @default(now()) @updatedAt @db.DateTime(0)
-  stripeSessionId     String?            @db.VarChar(255)
-  stripeDepositSessionId String?         @db.VarChar(255)
+  id                     String             @id @db.VarChar(24)
+  referenceNumber        String             @unique(map: "uniq_reference_number") @db.VarChar(20)
+  requesterName          String             @db.VarChar(255)
+  requesterEmail         String             @db.VarChar(255)
+  requesterPhone         String             @db.VarChar(30)
+  vehicleYear            Int                @db.SmallInt
+  vehicleMake            String             @db.VarChar(100)
+  vehicleModel           String             @db.VarChar(100)
+  vin                    String             @db.VarChar(17)
+  mileage                Int?
+  titleStatus            VehicleTitleStatus
+  isLeftHandDrive        Boolean            @default(true)
+  vehicleImageUrl        String?            @db.LongText
+  pickupStreet           String             @db.VarChar(255)
+  pickupCity             String             @db.VarChar(100)
+  pickupState            String             @db.VarChar(100)
+  pickupZip              String             @db.VarChar(20)
+  destinationCity        String             @db.VarChar(100)
+  notes                  String?            @db.Text
+  customerCode           String             @default("GUEST") @db.VarChar(50)
+  status                 VehicleQuoteStatus @default(new)
+  bookedInvoiceNumber    String?
+  quotedAmount           Decimal?           @db.Decimal(10, 2)
+  quotedAt               DateTime?          @db.DateTime(0)
+  quotedById             String?            @db.VarChar(50)
+  createdAt              DateTime           @default(now()) @db.DateTime(0)
+  updatedAt              DateTime           @default(now()) @updatedAt @db.DateTime(0)
+  stripeSessionId        String?            @db.VarChar(255)
+  stripeDepositSessionId String?            @db.VarChar(255)
 
   @@index([createdAt], map: "idx_created_at")
   @@index([status], map: "idx_status")
@@ -381,19 +387,19 @@ model BusinessVerification {
 // api/pickup_pricing.php (discount_code_discount) and applied in api/pickup.php
 // as a negative items line — never a Stripe line.
 model DiscountCode {
-  id             String    @id @default(uuid())
-  code           String    @unique @db.VarChar(40) // stored upper-case
-  type           String    @default("percent") @db.VarChar(10) // percent | flat
-  value          Decimal   @db.Decimal(10, 2)
-  label          String    @default("Discount") @db.VarChar(60)
-  active         Boolean   @default(true)
-  minSubtotal    Decimal?  @db.Decimal(10, 2)
+  id             String                   @id @default(uuid())
+  code           String                   @unique @db.VarChar(40) // stored upper-case
+  type           String                   @default("percent") @db.VarChar(10) // percent | flat
+  value          Decimal                  @db.Decimal(10, 2)
+  label          String                   @default("Discount") @db.VarChar(60)
+  active         Boolean                  @default(true)
+  minSubtotal    Decimal?                 @db.Decimal(10, 2)
   startDate      DateTime?
   endDate        DateTime?
-  onePerCustomer Boolean   @default(true)
-  createdById    String?   @db.VarChar(50)
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  onePerCustomer Boolean                  @default(true)
+  createdById    String?                  @db.VarChar(50)
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
   redemptions    DiscountCodeRedemption[]
 
   @@map("discount_codes")
@@ -412,6 +418,73 @@ model DiscountCodeRedemption {
   @@unique([codeId, customerKey], map: "uq_redemption_code_customer")
   @@index([codeId], map: "idx_redemption_code")
   @@map("discount_code_redemptions")
+}
+
+// A contracted-carrier pickup "run": an ad-hoc carrier engaged for one or more
+// first-mile pickups. Accessed by the driver via a one-time tokenized link (no
+// account). All identity/custody captures hang off this row. See the module
+// plan — status: pending_accept|accepted|declined|completed|expired|revoked.
+model CarrierDispatch {
+  id                     String               @id @default(uuid())
+  tokenHash              String               @unique @db.VarChar(64) // SHA-256 of the raw link token
+  status                 String               @default("pending_accept") @db.VarChar(20)
+  carrierCompany         String?              @db.VarChar(160)
+  driverName             String               @db.VarChar(120)
+  driverPhone            String               @db.VarChar(40)
+  driverEmail            String               @db.VarChar(160) // link + OTP go here
+  driverPhotoUrl         String               @db.MediumText // headshot captured at dispatch, shown to the customer
+  driverLicenseUrl       String?              @db.MediumText // driver's licence (front) on file, provided by the carrier at dispatch (reference for the live pickup capture)
+  driverLicenseBackUrl   String?              @db.MediumText // driver's licence (back) on file
+  mcDotNumber            String?              @db.VarChar(40) // carrier MC/DOT operating-authority number (optional)
+  truckMake              String?              @db.VarChar(60)
+  truckModel             String?              @db.VarChar(60)
+  truckColor             String?              @db.VarChar(40)
+  plate                  String               @db.VarChar(20)
+  vin                    String?              @db.VarChar(20)
+  coiUrl                 String?              @db.MediumText // Certificate of Insurance, captured at dispatch
+  coiInsurer             String?              @db.VarChar(160)
+  coiPolicyNumber        String?              @db.VarChar(80)
+  coiExpiry              DateTime?
+  agreedAmount           Decimal?             @db.Decimal(10, 2) // agreed carrier payout (record only)
+  agreementStatus        String               @default("pending") @db.VarChar(16) // pending|accepted|declined
+  agreementVersion       String?              @db.VarChar(20)
+  agreementText          String?              @db.Text // snapshot of the agreement the driver accepted
+  agreementAcceptedAt    DateTime?
+  agreementIp            String?              @db.VarChar(64)
+  licensePhotoUrl        String?              @db.MediumText // driver's license, captured on the first collect
+  lastSelfieAt           DateTime? // drives the intermittent selfie re-verify
+  otpHash                String?              @db.VarChar(64) // SHA-256 of the current link-open OTP
+  otpExpiresAt           DateTime?
+  otpAttempts            Int                  @default(0)
+  revokedAt              DateTime?
+  supersededByDispatchId String?              @db.VarChar(191) // set when reassigned → the replacement dispatch
+  createdById            String               @db.VarChar(50)
+  createdAt              DateTime             @default(now())
+  expiresAt              DateTime
+  invoices               Invoice[]
+  verifications          PickupVerification[]
+
+  @@index([status])
+  @@map("carrier_dispatches")
+}
+
+// One capture made during a contracted-carrier run: the driver selfie, their
+// license photo, or the geolocation recorded when a pickup is collected.
+model PickupVerification {
+  id                String          @id @default(uuid())
+  carrierDispatchId String
+  invoiceId         String? // the pickup being collected (null for a run-level selfie re-verify)
+  kind              String          @db.VarChar(20) // selfie | license | collect_location
+  photo             String?         @db.MediumText
+  lat               Decimal?        @db.Decimal(10, 7)
+  lng               Decimal?        @db.Decimal(10, 7)
+  locationDenied    Boolean         @default(false) // true when the driver blocked geolocation
+  capturedAt        DateTime        @default(now())
+  dispatch          CarrierDispatch @relation(fields: [carrierDispatchId], references: [id], onDelete: Cascade)
+
+  @@index([carrierDispatchId], map: "idx_pickupverif_dispatch")
+  @@index([invoiceId], map: "idx_pickupverif_invoice")
+  @@map("pickup_verifications")
 }
 
 enum UserRole {
