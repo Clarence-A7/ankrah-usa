@@ -26,6 +26,21 @@ export default function MarkReceivedConfirmModal({
   const [flowState, setFlowState] = useState<FlowState>("confirming");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // The modal stays mounted and is toggled via `isOpen`, so its internal state
+  // survives between opens. Without this reset, reopening the dialog for a new
+  // invoice right after confirming a previous one would show the stale "done"
+  // view (Done button, no Confirm) and block the second confirmation. Reset to
+  // the confirming view on each open by adjusting state during render when the
+  // open transition is detected (React's "you might not need an effect").
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setFlowState("confirming");
+      setErrorMessage(null);
+    }
+  }
+
   if (!isOpen) return null;
 
   const isBulk = targets.length > 1;

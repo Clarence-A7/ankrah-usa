@@ -5,6 +5,7 @@ import { getCurrentUserSession } from "@/app/actions/auth";
 import styles from "../../../styles/my-pickups.module.css";
 import Image from "next/image";
 import MyPickupsClient from "./MyPickupsClient";
+import { compareRunFarthestFirst, maskConsignerName } from "../../../../lib/pickup-run";
 
 // Contact, location, payment and manifest for a completed pickup (Received At
 // Origin and beyond — the DELIVERED tab) are stripped server-side so they never
@@ -34,15 +35,25 @@ async function getDriverAssignedPickups(staffIdString: string) {
         pickupDriver: cleanStaffId,
       },
       include: {
-        // Cargo only — surcharge/tax/discount are money, not manifest items.
-        items: { where: { isCharge: false } },
+        // All items: cargo is shown on the card (filtered below); the charge
+        // lines carry the stored pickup distance used to order the run.
+        items: true,
       },
       orderBy: {
         createdAt: "desc",
       },
     });
 
-    return shipments.map((shipment) => {
+    // Order the active to-collect run (anything before Received At Origin)
+    // farthest-from-hub first, so the driver works inward and ends nearest the
+    // facility — the same ordering the contracted-carrier run uses
+    // (app/lib/pickup-run.ts). Hub-and-beyond history stays newest-first.
+    const active = shipments.filter((s) => !isReceivedAtHubOrBeyond(s.status || "Booked"));
+    const history = shipments.filter((s) => isReceivedAtHubOrBeyond(s.status || "Booked"));
+    active.sort(compareRunFarthestFirst);
+    const orderedShipments = [...active, ...history];
+
+    return orderedShipments.map((shipment) => {
       const status = shipment.status || "Booked";
       const redact = isReceivedAtHubOrBeyond(status);
       return {
@@ -56,7 +67,10 @@ async function getDriverAssignedPickups(staffIdString: string) {
         pickupState: redact ? "" : shipment.pickupState || "",
         pickupZip: redact ? "" : shipment.pickupZip || "",
         destinationCity: redact ? "" : shipment.destinationCity || "Ghana",
-        consignerName: shipment.consignerName || "", // kept for name search; hidden on the card
+        // Surname masked driver-side ("Michael Page" → "Michael P"); the full
+        // last name never reaches the driver's browser (so search is by the
+        // masked name too). See app/lib/pickup-run.ts.
+        consignerName: maskConsignerName(shipment.consignerName),
         consignerPhone: redact ? "" : shipment.consignerPhone || "",
         consignerEmail: redact ? "" : shipment.consignerEmail || "",
         consigneeName: shipment.consigneeName || "", // kept for name search; hidden on the card
@@ -70,11 +84,13 @@ async function getDriverAssignedPickups(staffIdString: string) {
         updatedAt: shipment.updatedAt.toISOString(),
         items: redact
           ? []
-          : (shipment.items || []).map((item: { id: string; itemType: string; quantity: number }) => ({
-              id: item.id,
-              itemType: item.itemType,
-              quantity: item.quantity,
-            })),
+          : (shipment.items || [])
+              .filter((item) => !item.isCharge)
+              .map((item) => ({
+                id: item.id,
+                itemType: item.itemType,
+                quantity: item.quantity,
+              })),
       };
     });
   } catch (error) {

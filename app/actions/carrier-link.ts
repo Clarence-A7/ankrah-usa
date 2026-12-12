@@ -16,6 +16,7 @@ import {
   escapeHtml,
 } from "../lib/carrier";
 import { sendCarrierOtpEmail } from "../lib/carrier-mail";
+import { compareRunFarthestFirst, maskConsignerName } from "../lib/pickup-run";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 6;
@@ -134,9 +135,11 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
 
   const invoices = await db.invoice.findMany({
     where: { carrierDispatchId: dispatch.id, status: { in: [PENDING, COLLECTED] } },
-    include: { items: { where: { isCharge: false }, select: { itemType: true, quantity: true } } },
-    orderBy: { pickupCity: "asc" },
+    include: { items: { select: { itemType: true, quantity: true, isCharge: true } } },
   });
+
+  // Shared run ordering: farthest-from-hub first (see app/lib/pickup-run.ts).
+  invoices.sort(compareRunFarthestFirst);
 
   return {
     step: "run",
@@ -146,14 +149,16 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
     pickups: invoices.map((i) => ({
       id: i.id,
       invoiceNumber: i.invoiceNumber,
-      consignerName: i.consignerName,
+      consignerName: maskConsignerName(i.consignerName),
       consignerPhone: i.consignerPhone,
       street: i.pickupStreet,
       city: i.pickupCity,
       state: i.pickupState,
       zip: i.pickupZip,
       status: i.status,
-      items: i.items.map((it) => ({ itemType: it.itemType, quantity: it.quantity })),
+      items: i.items
+        .filter((it) => !it.isCharge)
+        .map((it) => ({ itemType: it.itemType, quantity: it.quantity })),
     })),
   };
 }
