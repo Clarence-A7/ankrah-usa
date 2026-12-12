@@ -60,7 +60,7 @@ async function getInvoicesManifest() {
       // otherwise pass it to the client component unconverted, tripping the
       // "Only plain objects can be passed to Client Components" warning.
       declaredValue: invoice.declaredValue ? Number(invoice.declaredValue) : null,
-      items: invoice.items.map((item: any) => ({
+      items: invoice.items.map((item) => ({
         ...item,
         unitPrice: item.unitPrice ? Number(item.unitPrice) : 0,
         price: item.unitPrice ? Number(item.unitPrice) : 0,
