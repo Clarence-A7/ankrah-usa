@@ -49,6 +49,7 @@ export default async function DeliveriesPage() {
       amountPaid: true,
       pickupDriver: true,
       deliveryDriver: true,
+      carrierDispatchId: true,
       status: true,
       createdAt: true,
       updatedAt: true,
@@ -147,10 +148,15 @@ export default async function DeliveriesPage() {
     driverName: inv.deliveryDriver
       ? (driverNameByRef.get(inv.deliveryDriver) ?? inv.deliveryDriver)
       : null,
+    // Explicit delivery/pickup driver names for the shared invoice modal.
+    deliveryDriverName: inv.deliveryDriver
+      ? (driverNameByRef.get(inv.deliveryDriver) ?? inv.deliveryDriver)
+      : null,
     pickupDriver: inv.pickupDriver ?? null,
     pickupDriverName: inv.pickupDriver
       ? (pickupDriverNameByRef.get(inv.pickupDriver) ?? inv.pickupDriver)
       : null,
+    carrierDispatchId: inv.carrierDispatchId ?? null,
     status: inv.status,
     createdAt: inv.createdAt?.toISOString() ?? null,
     updatedAt: inv.updatedAt?.toISOString() ?? null,

@@ -3,6 +3,8 @@
 import React, { useState } from "react";
 import { useAuth } from "./providers/AuthProvider";
 import PodViewerModal from "./PodViewerModal";
+import { DriverDetailsModal } from "./DriverDetailsModal";
+import type { DriverTarget } from "../actions/driver-details";
 import styles from "../dashboard/styles/dashboard.module.css";
 
 export interface InvoiceItemData {
@@ -40,6 +42,9 @@ export interface InvoiceContainerData {
   status?: string;
   pickupDriver?: string;
   pickupDriverName?: string;
+  deliveryDriver?: string;
+  deliveryDriverName?: string;
+  carrierDispatchId?: string | null;
   createdAt?: string;
   items?: InvoiceItemData[];
 }
@@ -85,8 +90,35 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
 }) => {
   const { user, isLoading } = useAuth();
   const [podOpen, setPodOpen] = useState(false);
+  const [driverTarget, setDriverTarget] = useState<DriverTarget | null>(null);
 
   if (!isOpen || !container || isLoading || !user) return null;
+
+  // Clickable driver resolution: a contracted-carrier pickup opens the carrier
+  // dispatch card; an employed pickup/delivery opens that driver's user card.
+  const pickupName =
+    container.pickupDriverName || container.pickupDriver || "Unassigned";
+  const pickupTarget: DriverTarget | null = container.carrierDispatchId
+    ? { kind: "carrier", dispatchId: container.carrierDispatchId }
+    : container.pickupDriver
+      ? { kind: "employee", ref: container.pickupDriver }
+      : null;
+  const deliveryName =
+    container.deliveryDriverName || container.deliveryDriver || "Unassigned";
+  const deliveryTarget: DriverTarget | null = container.deliveryDriver
+    ? { kind: "employee", ref: container.deliveryDriver }
+    : null;
+
+  const driverLinkStyle: React.CSSProperties = {
+    background: "none",
+    border: "none",
+    padding: 0,
+    font: "inherit",
+    color: "#2563eb",
+    fontWeight: 700,
+    textDecoration: "underline",
+    cursor: "pointer",
+  };
 
   // Function-based visibility: destination admins never see money (matches the
   // app-wide rule in getContainersForDashboard). super_admin + origin_admin do.
@@ -292,10 +324,34 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
           {/* BOTTOM RUNNER INFO SECTION */}
           <div className={styles.bottomSection}>
             <span className={styles.detailLabel}>
-              PICKED UP BY:{" "}
-              {container.pickupDriverName ||
-                container.pickupDriver ||
-                "Unassigned"}
+              PICKUP DRIVER:{" "}
+              {pickupTarget ? (
+                <button
+                  type="button"
+                  style={driverLinkStyle}
+                  onClick={() => setDriverTarget(pickupTarget)}
+                  title="View driver details"
+                >
+                  {pickupName}
+                </button>
+              ) : (
+                pickupName
+              )}
+            </span>
+            <span className={styles.detailLabel}>
+              DELIVERY DRIVER:{" "}
+              {deliveryTarget ? (
+                <button
+                  type="button"
+                  style={driverLinkStyle}
+                  onClick={() => setDriverTarget(deliveryTarget)}
+                  title="View driver details"
+                >
+                  {deliveryName}
+                </button>
+              ) : (
+                deliveryName
+              )}
             </span>
             <span className={styles.detailLabel}>
               DATE: {container.createdAt || "Unassigned"}
@@ -331,6 +387,8 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
       invoiceNumber={container.invoiceNumber || container.id}
       onClose={() => setPodOpen(false)}
     />
+
+    <DriverDetailsModal target={driverTarget} onClose={() => setDriverTarget(null)} />
     </>
   );
 };

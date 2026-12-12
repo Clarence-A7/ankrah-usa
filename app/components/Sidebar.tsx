@@ -23,10 +23,42 @@ import {
   ChevronDown,
   Car,
   ShieldCheck,
+  Truck,
+  type LucideIcon,
 } from "lucide-react";
 import styles from "./styles/Sidebar.module.css";
 
 const MAX_MOBILE_TABS = 4;
+
+// Section groupings for the desktop rail + the mobile "More" sheet. Items with
+// no `group` (Dashboard, and the driver Overview / My-Pickups / My-Dispatch)
+// render ungrouped at the top. A group whose items are all filtered out for the
+// current role is skipped entirely, so e.g. a destination_admin never sees an
+// empty "Origin / First Mile" header.
+const NAV_GROUP_ORDER = [
+  "origin",
+  "freight",
+  "finance",
+  "people",
+  "system",
+] as const;
+type NavGroup = (typeof NAV_GROUP_ORDER)[number];
+const NAV_GROUP_LABELS: Record<NavGroup, string> = {
+  origin: "Origin / First Mile",
+  freight: "Freight & Delivery",
+  finance: "Finance",
+  people: "People",
+  system: "System",
+};
+
+type NavItem = {
+  name: string;
+  icon: LucideIcon;
+  href?: string;
+  roles: string[];
+  group?: NavGroup;
+  subItems?: { name: string; href: string }[];
+};
 
 // Maps a nav item's `name` to the key returned by /api/sidebar-notifications.
 // Deliberately separate from the allLinks array so wiring up Containers/
@@ -187,7 +219,7 @@ export const Sidebar: React.FC = () => {
     };
   }, []);
 
-  const allLinks = [
+  const allLinks: NavItem[] = [
     {
       name: "Dashboard",
       icon: LayoutDashboard,
@@ -222,36 +254,68 @@ export const Sidebar: React.FC = () => {
       name: "Pickups",
       icon: PackageCheck,
       roles: ["origin_admin", "super_admin"],
+      group: "origin",
       subItems: [
         { name: "Ghana", href: "/dashboard/admins/pickups/ghana" },
         { name: "Nigeria", href: "/dashboard/admins/pickups/nigeria" },
         { name: "Kenya", href: "/dashboard/admins/pickups/kenya" },
       ],
     },
-
+    {
+      name: "Carriers",
+      icon: Truck,
+      href: "/dashboard/admins/carriers",
+      roles: ["origin_admin", "super_admin"],
+      group: "origin",
+    },
     {
       name: "Vehicles",
       icon: Car,
       href: "/dashboard/admins/vehicles",
       roles: ["origin_admin", "super_admin"],
+      group: "origin",
     },
     {
       name: "Containers",
       icon: LucideContainer,
       href: "/dashboard/admins/containers",
       roles: ["origin_admin", "destination_admin", "super_admin"],
+      group: "freight",
     },
     {
       name: "Deliveries",
       icon: Warehouse,
       href: "/dashboard/admins/deliveries",
       roles: ["destination_admin", "super_admin"],
+      group: "freight",
+    },
+    {
+      name: "Pricing",
+      icon: DollarSign,
+      href: "/dashboard/admins/pricing",
+      roles: ["origin_admin", "super_admin"],
+      group: "finance",
+    },
+    {
+      name: "Payments",
+      icon: CreditCard,
+      href: "/dashboard/admins/payments",
+      roles: ["origin_admin", "super_admin"],
+      group: "finance",
+    },
+    {
+      name: "Customers",
+      icon: Users,
+      href: "/dashboard/admins/customers",
+      roles: ["origin_admin", "super_admin"],
+      group: "people",
     },
     {
       name: "Staff",
       icon: ShieldUser,
       href: "/dashboard/admins/users",
       roles: ["origin_admin", "super_admin", "destination_admin"],
+      group: "people",
     },
     //{
     // // name: "Drivers",
@@ -260,40 +324,25 @@ export const Sidebar: React.FC = () => {
     //  roles: ["origin_admin", "destination_admin", "super_admin"],
     //},
     {
-      name: "Customers",
-      icon: Users,
-      href: "/dashboard/admins/customers",
-      roles: ["origin_admin", "super_admin"],
-    },
-    {
-      name: "Pricing",
-      icon: DollarSign,
-      href: "/dashboard/admins/pricing",
-      roles: ["origin_admin", "super_admin"],
-    },
-    {
-      name: "Payments",
-      icon: CreditCard,
-      href: "/dashboard/admins/payments",
-      roles: ["origin_admin", "super_admin"],
-    },
-    {
       name: "Compliance",
       icon: ShieldCheck,
       href: "/dashboard/admins/compliance",
       roles: ["origin_admin", "super_admin"],
+      group: "system",
     },
     {
       name: "Reporting",
       icon: BarChart3,
       href: "/dashboard/admins/reporting",
       roles: ["super_admin"],
+      group: "system",
     },
     {
       name: "Settings",
       icon: Settings,
       href: "/dashboard/settings",
       roles: ["super_admin"],
+      group: "system",
     },
   ];
 
@@ -314,6 +363,10 @@ export const Sidebar: React.FC = () => {
   const primaryMobileItems = allowedMenuItems.slice(0, MAX_MOBILE_TABS);
   const overflowMobileItems = allowedMenuItems.slice(MAX_MOBILE_TABS);
   const hasOverflow = overflowMobileItems.length > 0;
+
+  // Ungrouped items (Dashboard, driver Overview / My-*) sit above the first
+  // section header on the desktop rail.
+  const ungroupedItems = allowedMenuItems.filter((item) => !item.group);
 
   // Sum of notification counts across whatever landed in the overflow
   // list, so a badge on an item tucked inside "More" is still discoverable
@@ -336,6 +389,105 @@ export const Sidebar: React.FC = () => {
     setIsProfileOpen(false);
   };
 
+  // Renders one item on the desktop rail — the Pickups dropdown or a plain
+  // link. Extracted so both the ungrouped items and each section can reuse it.
+  const renderDesktopItem = (item: NavItem) => {
+    const hasSubItems = !!item.subItems;
+    const isSubItemActive =
+      hasSubItems && item.subItems?.some((sub) => pathname === sub.href);
+    const isActive = hasSubItems ? isSubItemActive : pathname === item.href;
+    const badgeCount = getNotificationCount(notificationCounts, item.name);
+
+    if (hasSubItems) {
+      return (
+        <div key={item.name} className={styles.dropdownWrapper}>
+          <button
+            type="button"
+            onClick={() => setIsPickupsOpen(!isPickupsOpen)}
+            className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
+          >
+            <div className={styles.navItemContent}>
+              <div className={styles.navItemLeft}>
+                <item.icon
+                  className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
+                />
+                <span>{item.name}</span>
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "0.5rem",
+                }}
+              >
+                <NotificationBadge count={badgeCount} />
+              </div>
+            </div>
+          </button>
+
+          {isPickupsOpen && (
+            <div className={styles.subnavContainer}>
+              {item.subItems?.map((sub) => {
+                const isSubActive = pathname === sub.href;
+                return (
+                  <Link
+                    key={sub.name}
+                    href={sub.href}
+                    className={`${styles.navItem} ${styles.subnavItem} ${isSubActive ? styles.activeItem : ""}`}
+                  >
+                    <span>{sub.name}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        key={item.name}
+        href={item.href || "#"}
+        className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
+      >
+        <div className={styles.navItemContent}>
+          <div className={styles.navItemLeft}>
+            <item.icon
+              className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
+            />
+            <span>{item.name}</span>
+          </div>
+          <NotificationBadge count={badgeCount} />
+        </div>
+      </Link>
+    );
+  };
+
+  // Renders one plain link inside the mobile "More" sheet.
+  const renderSheetLink = (item: NavItem) => {
+    const isActive = pathname === item.href;
+    const badgeCount = getNotificationCount(notificationCounts, item.name);
+    return (
+      <Link
+        key={item.name}
+        href={item.href || "#"}
+        className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
+        onClick={closeSheets}
+      >
+        <div className={styles.navItemContent}>
+          <div className={styles.navItemLeft}>
+            <item.icon
+              className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
+            />
+            <span>{item.name}</span>
+          </div>
+          <NotificationBadge count={badgeCount} />
+        </div>
+      </Link>
+    );
+  };
+
   return (
     <>
       {/* Desktop / tablet sidebar */}
@@ -353,92 +505,22 @@ export const Sidebar: React.FC = () => {
 
         {/* Nav Menu */}
         <nav className={styles.navMenu}>
-          {allowedMenuItems.map((item) => {
-            const hasSubItems = !!item.subItems;
-            const isSubItemActive =
-              hasSubItems &&
-              item.subItems?.some((sub) => pathname === sub.href);
-            const isActive = hasSubItems
-              ? isSubItemActive
-              : pathname === item.href;
-            const badgeCount = getNotificationCount(
-              notificationCounts,
-              item.name,
+          {/* Ungrouped (Dashboard / driver Overview + My-*) */}
+          {ungroupedItems.map((item) => renderDesktopItem(item))}
+
+          {/* Grouped sections — a group with no allowed items is skipped */}
+          {NAV_GROUP_ORDER.map((groupKey) => {
+            const groupItems = allowedMenuItems.filter(
+              (i) => i.group === groupKey,
             );
-
-            if (hasSubItems) {
-              return (
-                <div key={item.name} className={styles.dropdownWrapper}>
-                  <button
-                    type="button"
-                    onClick={() => setIsPickupsOpen(!isPickupsOpen)}
-                    className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
-                  >
-                    <div className={styles.navItemContent}>
-                      <div className={styles.navItemLeft}>
-                        <item.icon
-                          className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
-                        />
-                        <span>{item.name}</span>
-                      </div>
-                      {/* <ChevronDown
-                        size={14}
-                        className={styles.chevronIcon}
-                        style={{
-                          transform: isPickupsOpen
-                            ? "rotate(180deg)"
-                            : "rotate(0deg)",
-                        }}
-                      />*/}
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "0.5rem",
-                        }}
-                      >
-                        <NotificationBadge count={badgeCount} />
-                      </div>
-                    </div>
-                  </button>
-
-                  {/* Render Nested Sub-navigation */}
-                  {isPickupsOpen && (
-                    <div className={styles.subnavContainer}>
-                      {item.subItems?.map((sub) => {
-                        const isSubActive = pathname === sub.href;
-                        return (
-                          <Link
-                            key={sub.name}
-                            href={sub.href}
-                            className={`${styles.navItem} ${styles.subnavItem} ${isSubActive ? styles.activeItem : ""}`}
-                          >
-                            <span>{sub.name}</span>
-                          </Link>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            }
-
+            if (groupItems.length === 0) return null;
             return (
-              <Link
-                key={item.name}
-                href={item.href || "#"}
-                className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
-              >
-                <div className={styles.navItemContent}>
-                  <div className={styles.navItemLeft}>
-                    <item.icon
-                      className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
-                    />
-                    <span>{item.name}</span>
-                  </div>
-                  <NotificationBadge count={badgeCount} />
+              <div key={groupKey} className={styles.navGroup}>
+                <div className={styles.navGroupLabel}>
+                  {NAV_GROUP_LABELS[groupKey]}
                 </div>
-              </Link>
+                {groupItems.map((item) => renderDesktopItem(item))}
+              </div>
             );
           })}
         </nav>
@@ -598,29 +680,23 @@ export const Sidebar: React.FC = () => {
                 </div>
               )}
 
-              {overflowMobileItems.map((item) => {
-                const isActive = pathname === item.href;
-                const badgeCount = getNotificationCount(
-                  notificationCounts,
-                  item.name,
+              {/* Ungrouped overflow (rare), then grouped sections */}
+              {overflowMobileItems
+                .filter((item) => !item.group)
+                .map((item) => renderSheetLink(item))}
+
+              {NAV_GROUP_ORDER.map((groupKey) => {
+                const groupItems = overflowMobileItems.filter(
+                  (i) => i.group === groupKey,
                 );
+                if (groupItems.length === 0) return null;
                 return (
-                  <Link
-                    key={item.name}
-                    href={item.href || "#"}
-                    className={`${styles.navItem} ${isActive ? styles.activeItem : ""}`}
-                    onClick={closeSheets}
-                  >
-                    <div className={styles.navItemContent}>
-                      <div className={styles.navItemLeft}>
-                        <item.icon
-                          className={`${styles.navIcon} ${isActive ? styles.activeIcon : ""}`}
-                        />
-                        <span>{item.name}</span>
-                      </div>
-                      <NotificationBadge count={badgeCount} />
+                  <div key={groupKey}>
+                    <div className={styles.sheetGroupLabel}>
+                      {NAV_GROUP_LABELS[groupKey]}
                     </div>
-                  </Link>
+                    {groupItems.map((item) => renderSheetLink(item))}
+                  </div>
                 );
               })}
             </div>

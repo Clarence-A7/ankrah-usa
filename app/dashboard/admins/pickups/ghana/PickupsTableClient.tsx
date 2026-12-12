@@ -7,6 +7,8 @@ import Button from "../../../../components/ui/Button";
 import styles from "../../../styles/dashboard.module.css";
 import { InvoiceDetailsModal } from "../../../../components/InvoiceDetailsModal";
 import { DispatchDriverModal } from "../../../../components/DispatchDriverModal";
+import { ContractedCarrierModal } from "../../../../components/ContractedCarrierModal";
+import { DispatchChooserModal } from "../../../../components/DispatchChooserModal";
 import PrintInvoiceQRModal from "../../../../components/PrintInvoiceQRModal";
 import MarkReceivedConfirmModal from "../../../../components/MarkReceivedConfirmModal";
 import { SchedulePickupModal } from "../../../../components/SchedulePickupModal";
@@ -131,7 +133,18 @@ export default function PickupsTableClient({
   const [dispatchTargetIds, setDispatchTargetIds] = useState<string[] | null>(
     null,
   );
+  // Step one of dispatch: choose employed driver vs contracted carrier.
+  const [dispatchChooserIds, setDispatchChooserIds] = useState<string[] | null>(
+    null,
+  );
   const [reassignTargetIds, setReassignTargetIds] = useState<string[] | null>(
+    null,
+  );
+  // Contracted-carrier flows (separate from employed-driver dispatch/reassign).
+  const [carrierDispatchIds, setCarrierDispatchIds] = useState<string[] | null>(
+    null,
+  );
+  const [carrierReassignIds, setCarrierReassignIds] = useState<string[] | null>(
     null,
   );
   const [qrPrintTargets, setQrPrintTargets] = useState<QRTarget[] | null>(null);
@@ -161,7 +174,10 @@ export default function PickupsTableClient({
     enabled:
       !selectedInvoice &&
       !dispatchTargetIds &&
+      !dispatchChooserIds &&
       !reassignTargetIds &&
+      !carrierDispatchIds &&
+      !carrierReassignIds &&
       !qrPrintTargets &&
       !receiveTargets &&
       !scheduleTarget,
@@ -277,11 +293,23 @@ export default function PickupsTableClient({
     }
   };
 
-  const handleDispatchShipment = (id: string) => {
-    setDispatchTargetIds([id]);
+  // A single "Dispatch" entry point opens the chooser; the chooser then opens the
+  // employed-driver modal or the contracted-carrier modal for the same invoices.
+  const handleDispatchShipment = (id: string) => setDispatchChooserIds([id]);
+  const handleBulkDispatch = () => setDispatchChooserIds(selectedIds);
+
+  const handleChooseEmployee = () => {
+    setDispatchTargetIds(dispatchChooserIds);
+    setDispatchChooserIds(null);
+  };
+  const handleChooseCarrier = () => {
+    setCarrierDispatchIds(dispatchChooserIds);
+    setDispatchChooserIds(null);
   };
 
-  const handleBulkDispatch = () => {
+  // Bulk (re)assign of an employed driver on the already-dispatched Pending tab —
+  // contracted-carrier initial dispatch doesn't apply there, so this stays direct.
+  const handleBulkReassignEmployee = () => {
     setDispatchTargetIds(selectedIds);
   };
 
@@ -300,6 +328,20 @@ export default function PickupsTableClient({
 
   const handleReassigned = () => {
     setReassignTargetIds(null);
+    router.refresh();
+  };
+
+  // Change the carrier/driver on a dispatched (not-yet-collected) pickup.
+  const handleChangeCarrier = (id: string) => {
+    const row = invoicesData.find((r) => r.id === id);
+    if (row && row.status === "Pending Pickup") setCarrierReassignIds([id]);
+  };
+
+  // Refresh the table behind the modal but DON'T close it — the modal keeps
+  // itself open on a successful dispatch to show the copyable driver link, and
+  // closes via its own Cancel/Done (onClose) handlers.
+  const handleCarrierDone = () => {
+    setSelectedIds([]);
     router.refresh();
   };
 
@@ -598,12 +640,21 @@ export default function PickupsTableClient({
         if (row.status === "Pending Pickup") {
           return (
             <div style={{ display: "flex", gap: "0.375rem", flexWrap: "wrap" }}>
-              <Button
-                className={styles.actionBtn}
-                onClick={() => handleEditDriver(row.id)}
-              >
-                Edit Driver
-              </Button>
+              {row.carrierDispatchId ? (
+                <Button
+                  className={styles.actionBtn}
+                  onClick={() => handleChangeCarrier(row.id)}
+                >
+                  Change Carrier
+                </Button>
+              ) : (
+                <Button
+                  className={styles.actionBtn}
+                  onClick={() => handleEditDriver(row.id)}
+                >
+                  Edit Driver
+                </Button>
+              )}
               <Button
                 className={styles.actionBtn}
                 onClick={() => handleSchedule(row)}
@@ -729,18 +780,27 @@ export default function PickupsTableClient({
             </Button>
           )}
 
-          {selectedIds.length > 0 &&
-            activeTab !== "Collected" &&
-            activeTab !== "Received At Origin" &&
-            activeTab !== "Shipped" && (
-              <Button
-                variant="primary"
-                onClick={handleBulkDispatch}
-                className={styles.bulkDispatchBtn}
-              >
-                Dispatch Selected ({selectedIds.length})
-              </Button>
-            )}
+          {/* Ready: one entry point → chooser (employed driver or contracted carrier) */}
+          {selectedIds.length > 0 && activeTab === "Ready For Pickup" && (
+            <Button
+              variant="primary"
+              onClick={handleBulkDispatch}
+              className={styles.bulkDispatchBtn}
+            >
+              Dispatch Selected ({selectedIds.length})
+            </Button>
+          )}
+
+          {/* Pending (already dispatched): bulk (re)assign an employed driver */}
+          {selectedIds.length > 0 && activeTab === "Pending Pickup" && (
+            <Button
+              variant="primary"
+              onClick={handleBulkReassignEmployee}
+              className={styles.bulkDispatchBtn}
+            >
+              Dispatch Selected ({selectedIds.length})
+            </Button>
+          )}
 
           {(activeTab === "Ready For Pickup" ||
             activeTab === "Pending Pickup") &&
@@ -882,6 +942,14 @@ export default function PickupsTableClient({
         onClose={() => setSelectedInvoice(null)}
       />
 
+      <DispatchChooserModal
+        isOpen={dispatchChooserIds !== null}
+        count={dispatchChooserIds?.length ?? 0}
+        onClose={() => setDispatchChooserIds(null)}
+        onEmployee={handleChooseEmployee}
+        onCarrier={handleChooseCarrier}
+      />
+
       <DispatchDriverModal
         isOpen={dispatchTargetIds !== null}
         invoiceIds={dispatchTargetIds || []}
@@ -896,6 +964,24 @@ export default function PickupsTableClient({
         mode="reassign"
         onClose={() => setReassignTargetIds(null)}
         onDispatched={handleReassigned}
+      />
+
+      {/* Contracted carrier: dispatch a Ready pickup/selection to an ad-hoc carrier */}
+      <ContractedCarrierModal
+        isOpen={carrierDispatchIds !== null}
+        invoiceIds={carrierDispatchIds || []}
+        mode="dispatch"
+        onClose={() => setCarrierDispatchIds(null)}
+        onDone={handleCarrierDone}
+      />
+
+      {/* Contracted carrier: change the carrier/driver on a dispatched pickup */}
+      <ContractedCarrierModal
+        isOpen={carrierReassignIds !== null}
+        invoiceIds={carrierReassignIds || []}
+        mode="reassign"
+        onClose={() => setCarrierReassignIds(null)}
+        onDone={handleCarrierDone}
       />
 
       {qrPrintTargets && qrPrintTargets.length > 0 && (

@@ -10,28 +10,47 @@ async function getInvoicesManifest() {
   try {
     const invoices = await prisma.invoice.findMany({
       // Cargo only — surcharge/tax/discount are money, not manifest items.
-      include: { items: { where: { isCharge: false } } },
+      include: {
+        items: { where: { isCharge: false } },
+        // Contracted-carrier assignment (null for employed-driver pickups).
+        carrierDispatch: {
+          select: {
+            id: true,
+            driverName: true,
+            carrierCompany: true,
+            status: true,
+            plate: true,
+            agreementStatus: true,
+          },
+        },
+      },
       orderBy: { createdAt: "desc" },
     });
 
-    const driverStaffIds = Array.from(
+    // Resolve both pickup- and delivery-driver refs to names (ref may be a
+    // staffId or a user id), for the invoice modal's driver lines.
+    const driverRefs = Array.from(
       new Set(
         invoices
-          .map((invoice) => invoice.pickupDriver)
+          .flatMap((invoice) => [invoice.pickupDriver, invoice.deliveryDriver])
           .filter((id): id is string => Boolean(id)),
       ),
     );
 
-    const drivers = driverStaffIds.length
+    const drivers = driverRefs.length
       ? await prisma.user.findMany({
-          where: { staffId: { in: driverStaffIds } },
-          select: { staffId: true, name: true },
+          where: {
+            OR: [{ staffId: { in: driverRefs } }, { id: { in: driverRefs } }],
+          },
+          select: { id: true, staffId: true, name: true },
         })
       : [];
 
-    const driverNameByStaffId = new Map(
-      drivers.map((driver) => [driver.staffId, driver.name]),
-    );
+    const driverNameByRef = new Map<string, string>();
+    for (const d of drivers) {
+      if (d.staffId) driverNameByRef.set(d.staffId, d.name);
+      driverNameByRef.set(d.id, d.name);
+    }
 
     return invoices.map((invoice) => ({
       ...invoice,
@@ -48,14 +67,33 @@ async function getInvoicesManifest() {
         ? invoice.scheduledPickupAt.toISOString()
         : null,
       driverName: invoice.pickupDriver
-        ? (driverNameByStaffId.get(invoice.pickupDriver) ??
-          invoice.pickupDriver)
-        : null,
-      // Alias the modal's "Picked up by" reads — keeps the table's driverName intact.
+        ? (driverNameByRef.get(invoice.pickupDriver) ?? invoice.pickupDriver)
+        : invoice.carrierDispatch
+          ? `${invoice.carrierDispatch.driverName} (carrier)`
+          : null,
+      // Explicit pickup/delivery driver names for the invoice modal. Pickup is
+      // carrier-aware (employed name, or "<name> (carrier)"); delivery resolves
+      // the deliveryDriver ref. Kept separate from the table's driverName.
       pickupDriverName: invoice.pickupDriver
-        ? (driverNameByStaffId.get(invoice.pickupDriver) ??
-          invoice.pickupDriver)
+        ? (driverNameByRef.get(invoice.pickupDriver) ?? invoice.pickupDriver)
+        : invoice.carrierDispatch
+          ? `${invoice.carrierDispatch.driverName} (carrier${
+              invoice.carrierDispatch.carrierCompany
+                ? `, ${invoice.carrierDispatch.carrierCompany}`
+                : ""
+            })`
+          : null,
+      deliveryDriverName: invoice.deliveryDriver
+        ? (driverNameByRef.get(invoice.deliveryDriver) ?? invoice.deliveryDriver)
         : null,
+      // Contracted-carrier fields (null for employed pickups) — drive the
+      // "contracted" badge and the Change-carrier action in the table.
+      carrierDispatchId: invoice.carrierDispatchId,
+      carrierDriverName: invoice.carrierDispatch?.driverName ?? null,
+      carrierCompany: invoice.carrierDispatch?.carrierCompany ?? null,
+      carrierStatus: invoice.carrierDispatch?.status ?? null,
+      carrierAgreementStatus: invoice.carrierDispatch?.agreementStatus ?? null,
+      carrierPlate: invoice.carrierDispatch?.plate ?? null,
     }));
   } catch (error) {
     console.error("Failed to fetch invoices:", error);
