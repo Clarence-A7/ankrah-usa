@@ -11,6 +11,7 @@ import {
   collectCarrierPickup,
   type CarrierRunState,
 } from "../../actions/carrier-link";
+import styles from "./CarrierLink.module.css";
 
 type Geo = { lat?: number; lng?: number; locationDenied?: boolean };
 async function captureGeo(): Promise<Geo> {
@@ -34,22 +35,6 @@ const OFFLINE_MSG =
   "Connection lost. Check your signal and try again — your progress is saved.";
 
 const BRAND = "#2e63af";
-const page: React.CSSProperties = {
-  minHeight: "100vh",
-  background: "#f1f5f9",
-  padding: "1rem",
-  display: "flex",
-  justifyContent: "center",
-};
-const card: React.CSSProperties = {
-  width: "100%",
-  maxWidth: 480,
-  background: "white",
-  borderRadius: 14,
-  boxShadow: "0 8px 24px rgba(0,0,0,0.08)",
-  padding: "1.25rem",
-  height: "fit-content",
-};
 const primaryBtn = (disabled: boolean): React.CSSProperties => ({
   width: "100%",
   padding: "0.8rem",
@@ -265,8 +250,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   // ── render ──────────────────────────────────────────────────────────────
   if (!state) {
     return (
-      <div style={page}>
-        <div style={card}>
+      <div className={styles.page}>
+        <div className={styles.card}>
           <div style={{ color: BRAND, fontWeight: 800, fontSize: "1.1rem" }}>Ankrah F&amp;L</div>
           <div style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1rem" }}>Secure pickup run</div>
           {loadError ? (
@@ -317,8 +302,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
       completed: "This run is complete. Thank you!",
     };
     return (
-      <div style={page}>
-        <div style={card}>
+      <div className={styles.page}>
+        <div className={styles.card}>
           {header}
           <p style={{ color: "#334155" }}>{msg[state.deadReason ?? "invalid"]}</p>
         </div>
@@ -328,8 +313,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
 
   if (state.step === "otp") {
     return (
-      <div style={page}>
-        <div style={card}>
+      <div className={styles.page}>
+        <div className={styles.card}>
           {header}
           {banner}
           <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Verify it&apos;s you</h2>
@@ -362,8 +347,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   if (state.step === "agreement") {
     const amt = state.agreement?.amount;
     return (
-      <div style={page}>
-        <div style={card}>
+      <div className={styles.page}>
+        <div className={styles.card}>
           {header}
           {banner}
           <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Hi {state.driverName}</h2>
@@ -402,8 +387,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
 
   if (state.step === "identity") {
     return (
-      <div style={page}>
-        <div style={card}>
+      <div className={styles.page}>
+        <div className={styles.card}>
           {header}
           {banner}
           <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Verify your identity</h2>
@@ -432,8 +417,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   const done = pickups.filter((p) => p.status !== "Pending Pickup");
 
   return (
-    <div style={page}>
-      <div style={card}>
+    <div className={styles.page}>
+      <div className={styles.card}>
         {header}
         {banner}
         <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Your pickups</h2>
@@ -730,15 +715,15 @@ function PickupCard({
       )}
       {!done && (
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.8rem", flexWrap: "wrap" }}>
-          <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center", padding: "0.6rem", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.88rem" }}>
+          <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center", padding: "0.75rem", minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.9rem" }}>
             Navigate
           </a>
           {p.consignerPhone && (
-            <a href={`tel:${p.consignerPhone}`} style={{ flex: 1, textAlign: "center", padding: "0.6rem", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.88rem" }}>
+            <a href={`tel:${p.consignerPhone}`} style={{ flex: 1, textAlign: "center", padding: "0.75rem", minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.9rem" }}>
               Call
             </a>
           )}
-          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.6rem", borderRadius: 8, border: "none", background: busy ? "#93c5fd" : "#16a34a", color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.88rem" }}>
+          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : "#16a34a", color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
             Collect
           </button>
         </div>

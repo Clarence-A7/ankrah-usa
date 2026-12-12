@@ -1,0 +1,43 @@
+/*
+ * Carrier pickup link — mobile-first.
+ *
+ * Base styles target the phone (this page is used almost entirely by drivers on
+ * their phones): a full-screen, edge-to-edge white surface that respects the
+ * device safe areas (notch / home indicator). Larger screens progressively
+ * enhance into a centered, capped, floating card on a tinted backdrop.
+ */
+
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: #fff;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+
+.card {
+  width: 100%;
+  background: #fff;
+  padding:
+    calc(1rem + env(safe-area-inset-top)) calc(1rem + env(safe-area-inset-right))
+    calc(1.25rem + env(safe-area-inset-bottom)) calc(1rem + env(safe-area-inset-left));
+  box-sizing: border-box;
+}
+
+/* Tablet / desktop: float a centered, width-capped card on a tinted backdrop. */
+@media (min-width: 481px) {
+  .page {
+    background: #f1f5f9;
+    align-items: flex-start;
+    padding: 1.5rem;
+  }
+
+  .card {
+    max-width: 480px;
+    border-radius: 14px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    padding: 1.25rem;
+    height: fit-content;
+  }
+}
