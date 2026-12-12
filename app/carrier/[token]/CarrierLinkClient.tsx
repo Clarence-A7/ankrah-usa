@@ -26,6 +26,13 @@ async function captureGeo(): Promise<Geo> {
   });
 }
 
+// Any thrown error from a server action here is a transport/connection failure
+// (app-level problems come back as { ok:false }). Show one friendly, reassuring
+// message and let the driver retry — nothing is lost; progress is stored
+// server-side and this device stays signed in until the run expires.
+const OFFLINE_MSG =
+  "Connection lost. Check your signal and try again — your progress is saved.";
+
 const BRAND = "#2e63af";
 const page: React.CSSProperties = {
   minHeight: "100vh",
@@ -60,6 +67,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   // otp
   const [otpSent, setOtpSent] = useState(false);
@@ -78,9 +86,39 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     return s;
   }, [token]);
 
-  useEffect(() => {
-    refresh();
+  // Initial load / retry. A thrown error here means we couldn't reach the server
+  // (offline / dead zone): show a Retry instead of a stuck "Loading…" forever.
+  const loadState = useCallback(async () => {
+    setLoadError(false);
+    try {
+      await refresh();
+    } catch {
+      setLoadError(true);
+    }
   }, [refresh]);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await refresh();
+      } catch {
+        if (!cancelled) setLoadError(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refresh]);
+
+  // Auto-recover the initial load the moment the device is back online.
+  useEffect(() => {
+    function onOnline() {
+      if (!state || loadError) loadState();
+    }
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [state, loadError, loadState]);
 
   // Auto-send the OTP once when the driver lands on the OTP step.
   useEffect(() => {
@@ -94,40 +132,55 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   async function sendOtp() {
     setBusy(true);
     setError(null);
-    const r = await requestCarrierOtp(token);
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.error || "Couldn't send the code.");
-      return;
+    try {
+      const r = await requestCarrierOtp(token);
+      if (!r.ok) {
+        setError(r.error || "Couldn't send the code.");
+        return;
+      }
+      setOtpSent(true);
+      setNotice(`We sent a 6-digit code to ${r.emailMasked ?? "your email"}.`);
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
     }
-    setOtpSent(true);
-    setNotice(`We sent a 6-digit code to ${r.emailMasked ?? "your email"}.`);
   }
 
   async function verifyOtp() {
     setBusy(true);
     setError(null);
-    const r = await verifyCarrierOtp(token, code);
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.error || "Invalid code.");
-      return;
+    try {
+      const r = await verifyCarrierOtp(token, code);
+      if (!r.ok) {
+        setError(r.error || "Invalid code.");
+        return;
+      }
+      setNotice(null);
+      setCode("");
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
     }
-    setNotice(null);
-    setCode("");
-    await refresh();
   }
 
   async function respond(decision: "accept" | "decline") {
     setBusy(true);
     setError(null);
-    const r = await respondToAgreement(token, decision);
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.error || "Couldn't record your response.");
-      return;
+    try {
+      const r = await respondToAgreement(token, decision);
+      if (!r.ok) {
+        setError(r.error || "Couldn't record your response.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
     }
-    await refresh();
   }
 
   async function submitIdentity() {
@@ -137,34 +190,44 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     }
     setBusy(true);
     setError(null);
-    const geo = await captureGeo();
-    const r = await submitCarrierIdentity(token, { selfie, license, ...geo });
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.error || "Couldn't save your verification.");
-      return;
+    try {
+      const geo = await captureGeo();
+      const r = await submitCarrierIdentity(token, { selfie, license, ...geo });
+      if (!r.ok) {
+        setError(r.error || "Couldn't save your verification.");
+        return;
+      }
+      setSelfie(null);
+      setLicense(null);
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
     }
-    setSelfie(null);
-    setLicense(null);
-    await refresh();
   }
 
   async function doCollect(invoiceId: string) {
     setBusy(true);
     setError(null);
-    const geo = await captureGeo();
-    const r = await collectCarrierPickup(token, invoiceId, geo);
-    setBusy(false);
-    if (r.needSelfie) {
-      setReverifyFor(invoiceId);
-      setNotice("It's been a while — take a fresh selfie, then collect.");
-      return;
+    try {
+      const geo = await captureGeo();
+      const r = await collectCarrierPickup(token, invoiceId, geo);
+      if (r.needSelfie) {
+        setReverifyFor(invoiceId);
+        setNotice("It's been a while — take a fresh selfie, then collect.");
+        return;
+      }
+      if (!r.ok) {
+        setError(r.error || "Couldn't record the collection.");
+        return;
+      }
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
     }
-    if (!r.ok) {
-      setError(r.error || "Couldn't record the collection.");
-      return;
-    }
-    await refresh();
   }
 
   async function submitReverify() {
@@ -174,25 +237,29 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     }
     setBusy(true);
     setError(null);
-    const geo = await captureGeo();
-    const r = await submitCarrierSelfie(token, { selfie: reverifySelfie, ...geo });
-    if (!r.ok) {
+    try {
+      const geo = await captureGeo();
+      const r = await submitCarrierSelfie(token, { selfie: reverifySelfie, ...geo });
+      if (!r.ok) {
+        setError(r.error || "Couldn't save your selfie.");
+        return;
+      }
+      const target = reverifyFor;
+      setReverifySelfie(null);
+      setReverifyFor(null);
+      setNotice(null);
+      // Retry the collect that triggered the re-verify.
+      if (target) {
+        const geo2 = await captureGeo();
+        const c = await collectCarrierPickup(token, target, geo2);
+        if (!c.ok && !c.needSelfie) setError(c.error || "Couldn't collect.");
+      }
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
       setBusy(false);
-      setError(r.error || "Couldn't save your selfie.");
-      return;
     }
-    const target = reverifyFor;
-    setReverifySelfie(null);
-    setReverifyFor(null);
-    setNotice(null);
-    // Retry the collect that triggered the re-verify.
-    if (target) {
-      const geo2 = await captureGeo();
-      const c = await collectCarrierPickup(token, target, geo2);
-      if (!c.ok && !c.needSelfie) setError(c.error || "Couldn't collect.");
-    }
-    setBusy(false);
-    await refresh();
   }
 
   // ── render ──────────────────────────────────────────────────────────────
@@ -200,7 +267,20 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     return (
       <div style={page}>
         <div style={card}>
-          <p style={{ color: "#64748b" }}>Loading…</p>
+          <div style={{ color: BRAND, fontWeight: 800, fontSize: "1.1rem" }}>Ankrah F&amp;L</div>
+          <div style={{ color: "#64748b", fontSize: "0.85rem", marginBottom: "1rem" }}>Secure pickup run</div>
+          {loadError ? (
+            <>
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.9rem", marginBottom: "0.8rem" }}>
+                {OFFLINE_MSG}
+              </div>
+              <button style={primaryBtn(false)} onClick={loadState}>
+                Retry
+              </button>
+            </>
+          ) : (
+            <p style={{ color: "#64748b" }}>Loading…</p>
+          )}
         </div>
       </div>
     );
