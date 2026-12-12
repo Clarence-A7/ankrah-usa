@@ -56,6 +56,10 @@ async function getInvoicesManifest() {
       ...invoice,
       amountPaid: invoice.amountPaid ? Number(invoice.amountPaid) : 0,
       amountDue: invoice.amountDue ? Number(invoice.amountDue) : 0,
+      // Invoice.declaredValue is a Prisma Decimal; the `...invoice` spread would
+      // otherwise pass it to the client component unconverted, tripping the
+      // "Only plain objects can be passed to Client Components" warning.
+      declaredValue: invoice.declaredValue ? Number(invoice.declaredValue) : null,
       items: invoice.items.map((item: any) => ({
         ...item,
         unitPrice: item.unitPrice ? Number(item.unitPrice) : 0,
