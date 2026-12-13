@@ -17,6 +17,7 @@ export async function sendCarrierDispatchEmail(params: {
   to: string;
   driverName: string;
   rawToken: string;
+  otp: string;
   agreedAmount: number | null;
   pickupCount: number;
   areas: string[];
@@ -38,7 +39,10 @@ export async function sendCarrierDispatchEmail(params: {
         <tr><td style="padding:2px 10px 2px 0;color:#64748b;">Areas</td><td>${areaText}</td></tr>
         <tr><td style="padding:2px 10px 2px 0;color:#64748b;">Agreed payment</td><td><strong>${money(params.agreedAmount)}</strong></td></tr>
       </table>
-      <p>Open the secure link below to review the full carrier agreement and accept or decline. You will enter a one-time code we email you, then verify your identity before any addresses are shown.</p>
+      <p>Open the secure link below to review the full carrier agreement and accept or decline. When it opens, enter the 6-digit code below, then verify your identity before any addresses are shown.</p>
+      <p style="font-size:0.85rem;color:#64748b;margin:18px 0 2px;">Your one-time code to open the link</p>
+      <p style="font-size:1.8rem;font-weight:bold;letter-spacing:4px;color:${BRAND};margin:0 0 6px;">${escapeHtml(params.otp)}</p>
+      <p style="font-size:0.82rem;color:#94a3b8;margin:0 0 8px;">Keep this code private — it's how we confirm it's you.</p>
       <p style="margin:24px 0;">
         <a href="${acceptUrl}" style="display:inline-block;background:${BRAND};color:#fff;text-decoration:none;padding:12px 26px;border-radius:8px;font-weight:bold;">Accept assignment</a>
         &nbsp;&nbsp;

@@ -7,6 +7,7 @@ import { getSession } from "../lib/session";
 import {
   getCarrierConfig,
   newLinkToken,
+  newOtp,
   sha256Hex,
   appBaseUrl,
 } from "../lib/carrier";
@@ -88,11 +89,18 @@ function dispatchDataFromDetails(
     createdById: string;
     expiresAt: Date;
     agreementVersion: string;
+    otpHash: string;
+    otpExpiresAt: Date;
   },
 ) {
   return {
     tokenHash: extra.tokenHash,
     status: "pending_accept",
+    // OTP ships inside the assignment email (one email); valid for the link's
+    // whole lifetime, so the driver can open it any time before it expires.
+    otpHash: extra.otpHash,
+    otpExpiresAt: extra.otpExpiresAt,
+    otpAttempts: 0,
     carrierCompany: orNull(d.carrierCompany),
     driverName: d.driverName.trim(),
     driverPhone: d.driverPhone.trim(),
@@ -141,6 +149,7 @@ async function notifyForDispatch(
     carrierCompany: string | null;
   },
   rawToken: string,
+  rawOtp: string,
   customers: Array<{
     invoiceNumber: string;
     consignerEmail: string;
@@ -158,6 +167,7 @@ async function notifyForDispatch(
       to: dispatch.driverEmail,
       driverName: dispatch.driverName,
       rawToken,
+      otp: rawOtp,
       agreedAmount: amount,
       pickupCount: customers.length,
       areas,
@@ -205,6 +215,7 @@ export async function dispatchContractedCarrier(
 
   const config = await getCarrierConfig();
   const rawToken = newLinkToken();
+  const rawOtp = newOtp();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
@@ -235,6 +246,8 @@ export async function dispatchContractedCarrier(
           createdById: session.userId,
           expiresAt,
           agreementVersion: config.agreementVersion,
+          otpHash: sha256Hex(rawOtp),
+          otpExpiresAt: expiresAt,
         }),
       });
 
@@ -277,7 +290,7 @@ export async function dispatchContractedCarrier(
       };
     }
 
-    await notifyForDispatch(committed.dispatch, rawToken, committed.customers);
+    await notifyForDispatch(committed.dispatch, rawToken, rawOtp, committed.customers);
 
     return {
       success: true,
@@ -327,6 +340,7 @@ export async function reassignCarrierDispatch(
 
   const config = await getCarrierConfig();
   const rawToken = newLinkToken();
+  const rawOtp = newOtp();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + EXPIRY_DAYS * 24 * 60 * 60 * 1000);
 
@@ -360,6 +374,8 @@ export async function reassignCarrierDispatch(
             createdById: session.userId,
             expiresAt,
             agreementVersion: config.agreementVersion,
+            otpHash: sha256Hex(rawOtp),
+            otpExpiresAt: expiresAt,
           }),
         });
         await tx.invoice.updateMany({
@@ -418,7 +434,7 @@ export async function reassignCarrierDispatch(
     }
 
     if (target.kind === "carrier" && committed.dispatch) {
-      await notifyForDispatch(committed.dispatch, rawToken, committed.customers);
+      await notifyForDispatch(committed.dispatch, rawToken, rawOtp, committed.customers);
       return {
         success: true,
         dispatched: committed.moved,
