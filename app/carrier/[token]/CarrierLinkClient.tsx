@@ -54,8 +54,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   const [notice, setNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
 
-  // otp
-  const [otpSent, setOtpSent] = useState(false);
+  // otp (the code arrives in the assignment email; "Resend code" refreshes it)
   const [code, setCode] = useState("");
   // identity
   const [selfie, setSelfie] = useState<string | null>(null);
@@ -63,7 +62,10 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   // run re-verify
   const [reverifyFor, setReverifyFor] = useState<string | null>(null);
   const [reverifySelfie, setReverifySelfie] = useState<string | null>(null);
-  const didAutoSend = useRef(false);
+  // collect confirmation — the pickup whose items the driver is confirming receipt of
+  const [confirmPickup, setConfirmPickup] = useState<
+    NonNullable<CarrierRunState["pickups"]>[number] | null
+  >(null);
 
   const refresh = useCallback(async () => {
     const s = await getCarrierRunState(token);
@@ -105,15 +107,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     return () => window.removeEventListener("online", onOnline);
   }, [state, loadError, loadState]);
 
-  // Auto-send the OTP once when the driver lands on the OTP step.
-  useEffect(() => {
-    if (state?.step === "otp" && !otpSent && !didAutoSend.current) {
-      didAutoSend.current = true;
-      sendOtp();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state?.step]);
-
+  // The code ships inside the assignment email (one email), so there's no
+  // auto-send on landing. This only fires if the driver taps "Resend code".
   async function sendOtp() {
     setBusy(true);
     setError(null);
@@ -123,8 +118,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
         setError(r.error || "Couldn't send the code.");
         return;
       }
-      setOtpSent(true);
-      setNotice(`We sent a 6-digit code to ${r.emailMasked ?? "your email"}.`);
+      setNotice(`We sent a fresh 6-digit code to ${r.emailMasked ?? "your email"}.`);
     } catch {
       setError(OFFLINE_MSG);
     } finally {
@@ -213,6 +207,15 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     } finally {
       setBusy(false);
     }
+  }
+
+  // Driver tapped Collect and confirmed (in the modal) they have every listed
+  // item; close the sheet and run the actual collect (geo + mark collected).
+  async function confirmAndCollect() {
+    if (!confirmPickup) return;
+    const id = confirmPickup.id;
+    setConfirmPickup(null);
+    await doCollect(id);
   }
 
   async function submitReverify() {
@@ -319,7 +322,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
           {banner}
           <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Verify it&apos;s you</h2>
           <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1rem" }}>
-            Enter the 6-digit code we emailed to {state.emailMasked}.
+            Enter the 6-digit code from your assignment email (sent to {state.emailMasked}).
           </p>
           <input
             inputMode="numeric"
@@ -337,7 +340,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
             disabled={busy}
             style={{ width: "100%", marginTop: "0.6rem", background: "none", border: "none", color: BRAND, fontWeight: 600, cursor: "pointer", fontSize: "0.9rem" }}
           >
-            {otpSent ? "Resend code" : "Send code"}
+            {busy ? "Sending…" : "Resend code"}
           </button>
         </div>
       </div>
@@ -437,7 +440,7 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
         )}
 
         {pending.map((p) => (
-          <PickupCard key={p.id} p={p} busy={busy} onCollect={() => doCollect(p.id)} />
+          <PickupCard key={p.id} p={p} busy={busy} onCollect={() => setConfirmPickup(p)} />
         ))}
 
         {done.map((p) => (
@@ -446,6 +449,56 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
 
         {pickups.length === 0 && <p style={{ color: "#64748b" }}>No pickups on this run.</p>}
       </div>
+
+      {confirmPickup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !busy && setConfirmPickup(null)}
+          style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem", zIndex: 50 }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{ background: "#fff", borderRadius: 14, padding: "1.1rem", width: "100%", maxWidth: 440, boxShadow: "0 12px 40px rgba(0,0,0,0.25)", maxHeight: "85vh", overflowY: "auto" }}
+          >
+            <h3 style={{ margin: "0 0 0.25rem", fontSize: "1.05rem" }}>
+              Confirm pickup · {confirmPickup.invoiceNumber}
+            </h3>
+            <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+              Confirm you have received <strong>every</strong> item below
+              {confirmPickup.consignerName ? ` from ${confirmPickup.consignerName}` : ""}. Only
+              collect once you physically have them all.
+            </p>
+            <ul style={{ margin: "0 0 1rem", paddingLeft: "1.2rem", color: "#334155", fontSize: "0.92rem" }}>
+              {confirmPickup.items.length === 0 ? (
+                <li>No items listed for this pickup.</li>
+              ) : (
+                confirmPickup.items.map((it, i) => (
+                  <li key={i} style={{ marginBottom: "0.3rem" }}>
+                    {it.itemType} · qty {it.quantity}
+                  </li>
+                ))
+              )}
+            </ul>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button
+                onClick={() => setConfirmPickup(null)}
+                disabled={busy}
+                style={{ flex: 1, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", fontWeight: 600, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={confirmAndCollect}
+                disabled={busy}
+                style={{ flex: 2, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
+              >
+                {busy ? "Working…" : "I have all items — Collect"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -723,7 +776,7 @@ function PickupCard({
               Call
             </a>
           )}
-          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : "#16a34a", color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
+          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
             Collect
           </button>
         </div>
