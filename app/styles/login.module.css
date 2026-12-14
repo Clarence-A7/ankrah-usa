@@ -1,5 +1,12 @@
 /* Split-screen premium login: card on the left, brand gradient panel on the right. */
 
+/* Include padding + border in element widths so the card (width:100% + its own
+   padding) stays inside the .left padding instead of bleeding to the screen edges. */
+.page,
+.page * {
+  box-sizing: border-box;
+}
+
 .page {
   min-height: 100dvh;
   display: flex;
