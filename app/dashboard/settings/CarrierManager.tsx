@@ -17,14 +17,12 @@ const inputStyle: React.CSSProperties = {
 const labelText: React.CSSProperties = { fontSize: "0.8rem", fontWeight: 600, color: "#475569" };
 
 export default function CarrierManager({ initialCarrier }: { initialCarrier: CarrierSettings }) {
-  const [reverifyMinutes, setReverifyMinutes] = useState(initialCarrier.reverifyMinutes);
   const [agreementText, setAgreementText] = useState(initialCarrier.agreementText);
   const [agreementVersion, setAgreementVersion] = useState(initialCarrier.agreementVersion);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
 
   const dirty =
-    reverifyMinutes !== initialCarrier.reverifyMinutes ||
     agreementText !== initialCarrier.agreementText ||
     agreementVersion !== initialCarrier.agreementVersion;
 
@@ -33,7 +31,6 @@ export default function CarrierManager({ initialCarrier }: { initialCarrier: Car
     setBanner(null);
     try {
       const res = await saveCarrierSettings({
-        reverifyMinutes: reverifyMinutes.trim(),
         agreementText: agreementText.trim(),
         agreementVersion: agreementVersion.trim(),
       });
@@ -64,8 +61,8 @@ export default function CarrierManager({ initialCarrier }: { initialCarrier: Car
         <Truck size={22} /> Settings · Contracted Carriers
       </h1>
       <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1.25rem", maxWidth: 640 }}>
-        Controls for the ad-hoc carrier pickup link: how often a driver must re-take a selfie during
-        a run, and the agreement each driver accepts before any addresses are shown. Changing the
+        The agreement each ad-hoc driver accepts before any addresses are shown. (Drivers are
+        re-verified by a face match at every collect, so there is no interval to set.) Changing the
         version is recommended whenever you change the text, so you can tell which drivers accepted
         which version.
       </p>
@@ -100,23 +97,12 @@ export default function CarrierManager({ initialCarrier }: { initialCarrier: Car
       >
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>
           <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem", flex: "1 1 180px" }}>
-            <span style={labelText}>Selfie re-verify interval (minutes)</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={reverifyMinutes}
-              onChange={(e) => setReverifyMinutes(e.target.value)}
-              placeholder="120"
-              style={inputStyle}
-            />
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem", flex: "1 1 180px" }}>
             <span style={labelText}>Agreement version</span>
             <input
               type="text"
               value={agreementVersion}
               onChange={(e) => setAgreementVersion(e.target.value)}
-              placeholder="2026-12-v1"
+              placeholder="2026-12-v2"
               style={inputStyle}
             />
           </label>
@@ -135,8 +121,7 @@ export default function CarrierManager({ initialCarrier }: { initialCarrier: Car
         <p style={{ margin: 0, color: "#94a3b8", fontSize: "0.8rem", lineHeight: 1.5 }}>
           The driver sees this text plus the agreed payout on the link, and must accept before
           addresses are revealed. The accepted text and version are snapshotted against that driver
-          for the record. A short interval (e.g. <code>1</code>) is useful for testing the re-verify
-          prompt.
+          for the record.
         </p>
 
         <div>

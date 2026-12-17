@@ -656,25 +656,18 @@ export async function saveOtherItemRates(input: OtherItemRates): Promise<Mutatio
 }
 
 // ── Contracted-carrier pickup settings ───────────────────────────────────────
-// The selfie re-verify interval (minutes) and the carrier agreement text +
-// version shown to ad-hoc drivers on the one-time link. Read without the
-// super-admin gate by the dispatch + driver flows via lib/carrier
-// (getCarrierConfig); saving here is super-admin only.
+// The carrier agreement text + version shown to ad-hoc drivers on the one-time
+// link. Read without the super-admin gate by the dispatch + driver flows via
+// lib/carrier (getCarrierConfig); saving here is super-admin only.
+// (Identity is now re-verified by a face match at every collect, so there is no
+// re-verify interval to configure.)
 
 export interface CarrierSettings {
-  reverifyMinutes: string; // minutes between required selfies (1–1440)
   agreementText: string;
   agreementVersion: string;
 }
 
 const CarrierSettingsSchema = z.object({
-  reverifyMinutes: z
-    .string()
-    .trim()
-    .max(5)
-    .refine((v) => Number.isInteger(Number(v)) && Number(v) >= 1 && Number(v) <= 1440, {
-      message: "Re-verify interval must be a whole number of minutes between 1 and 1440.",
-    }),
   agreementText: z
     .string()
     .trim()
@@ -688,7 +681,6 @@ export async function getCarrierSettings(): Promise<CarrierSettings> {
   // baked-in defaults when nothing is stored yet.
   const cfg = await getCarrierConfig();
   return {
-    reverifyMinutes: String(cfg.reverifyMinutes),
     agreementText: cfg.agreementText,
     agreementVersion: cfg.agreementVersion,
   };
@@ -699,7 +691,6 @@ export async function saveCarrierSettings(input: CarrierSettings): Promise<Mutat
   if (!auth.ok) return { success: false, error: auth.error };
 
   const parsed = CarrierSettingsSchema.safeParse({
-    reverifyMinutes: (input.reverifyMinutes ?? "").trim(),
     agreementText: (input.agreementText ?? "").trim(),
     agreementVersion: (input.agreementVersion ?? "").trim(),
   });
@@ -708,7 +699,6 @@ export async function saveCarrierSettings(input: CarrierSettings): Promise<Mutat
   }
 
   const entries: Array<[string, string]> = [
-    [CARRIER_KEYS.reverifyMinutes, parsed.data.reverifyMinutes],
     [CARRIER_KEYS.agreementText, parsed.data.agreementText],
     [CARRIER_KEYS.agreementVersion, parsed.data.agreementVersion],
   ];

@@ -22,7 +22,7 @@ By accepting this assignment you agree, on behalf of yourself and your carrier c
 
 1. You will personally perform these pickups using the driver and vehicle details provided to Ankrah F&L. You will not re-broker, subcontract, or hand these pickups to any other person or company. If a different driver or vehicle arrives, Ankrah F&L may refuse the pickup and withhold payment.
 2. You will collect every item listed, keep it secure and unopened, and deliver it directly to the Ankrah F&L facility without diversion or delay.
-3. You will complete the identity and location checks in this app: a photo of yourself and your driver's license on the first pickup, a fresh photo from time to time, and your device location at each collect.
+3. You will complete the identity and location checks in this app: a photo of yourself and your driver's license when you start, a fresh photo of yourself at every pickup so we can confirm it is you making each collection, and your device location at each collect.
 4. You will not open or inspect the contents beyond confirming the item count and visible condition.
 5. The agreed amount is paid only after all items arrive at the Ankrah F&L facility, the counts match, and any tamper seals are intact.
 6. You confirm you hold valid insurance covering the cargo and the vehicle used for these pickups.
@@ -31,7 +31,7 @@ Accepting below is recorded with a timestamp and is binding for this run.`;
 
 export const CARRIER_DEFAULTS = {
   reverifyMinutes: 120,
-  agreementVersion: "2026-12-v1",
+  agreementVersion: "2026-12-v2",
   agreementText: DEFAULT_AGREEMENT_TEXT,
 } as const;
 
