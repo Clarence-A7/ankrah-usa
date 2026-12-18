@@ -1,9 +1,15 @@
 "use server";
 
 import { z } from "zod";
+import crypto from "node:crypto";
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
-import { getCarrierConfig, CARRIER_KEYS } from "../lib/carrier";
+import {
+  getCarrierConfig,
+  CARRIER_KEYS,
+  getDropoffFacilities,
+  type DropoffFacility,
+} from "../lib/carrier";
 
 // Global company settings stored as key/value rows in `app_settings`, shared
 // with the PHP pickup endpoints (same DB). First use: the pickup hub origin
@@ -713,5 +719,62 @@ export async function saveCarrierSettings(input: CarrierSettings): Promise<Mutat
   } catch (error) {
     console.error("saveCarrierSettings failed:", error); // detail server-side only
     return { success: false, error: "Could not save the carrier settings." };
+  }
+}
+
+// ── Drop-off facilities (contracted-carrier runs) ─────────────────────────────
+// The saved list of Ankrah F&L facilities a dispatcher can require a carrier run
+// to be delivered to. Stored as a JSON array in app_settings; the dispatch
+// snapshots the chosen one onto the run. Super-admin only to edit.
+
+export type DropoffFacilityInput = {
+  id?: string;
+  name: string;
+  address: string;
+  active: boolean;
+};
+
+const FacilitySchema = z.object({
+  id: z.string().trim().max(64).optional().or(z.literal("")),
+  name: z.string().trim().min(1, { message: "Each facility needs a name." }).max(120),
+  address: z.string().trim().min(1, { message: "Each facility needs an address." }).max(400),
+  active: z.boolean(),
+});
+const FacilitiesSchema = z.array(FacilitySchema).max(50);
+
+export async function getDropoffFacilitiesForAdmin(): Promise<DropoffFacility[]> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return [];
+  return getDropoffFacilities();
+}
+
+export async function saveDropoffFacilities(
+  input: DropoffFacilityInput[],
+): Promise<MutationResult> {
+  const auth = await requireSuperAdmin();
+  if (!auth.ok) return { success: false, error: auth.error };
+
+  const parsed = FacilitiesSchema.safeParse(input ?? []);
+  if (!parsed.success) {
+    return { success: false, error: parsed.error.issues[0]?.message ?? "Invalid drop-off facilities." };
+  }
+
+  const list: DropoffFacility[] = parsed.data.map((f) => ({
+    id: f.id && f.id.trim() ? f.id.trim() : crypto.randomUUID(),
+    name: f.name,
+    address: f.address,
+    active: f.active,
+  }));
+
+  try {
+    await db.app_settings.upsert({
+      where: { key: CARRIER_KEYS.dropoffFacilities },
+      update: { value: JSON.stringify(list) },
+      create: { key: CARRIER_KEYS.dropoffFacilities, value: JSON.stringify(list) },
+    });
+    return { success: true };
+  } catch (error) {
+    console.error("saveDropoffFacilities failed:", error); // detail server-side only
+    return { success: false, error: "Could not save the drop-off facilities." };
   }
 }

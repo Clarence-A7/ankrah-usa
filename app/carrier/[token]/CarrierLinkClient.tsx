@@ -8,6 +8,7 @@ import {
   respondToAgreement,
   submitCarrierIdentity,
   collectCarrierPickup,
+  confirmCarrierDelivery,
   type CarrierRunState,
 } from "../../actions/carrier-link";
 import styles from "./CarrierLink.module.css";
@@ -65,6 +66,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
   const [collectPhase, setCollectPhase] = useState<"items" | "selfie">("items");
   const [arrivalSelfie, setArrivalSelfie] = useState<string | null>(null);
   const [faceError, setFaceError] = useState<string | null>(null);
+  // dropoff — a required POD photo at the facility, then confirm delivery
+  const [dropoffPod, setDropoffPod] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const s = await getCarrierRunState(token);
@@ -255,6 +258,31 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     }
   }
 
+  // Deliver the collected run to the facility: capture a required POD photo and
+  // confirm. This is a claim — the run completes when an admin confirms receipt.
+  async function deliverRun() {
+    if (!dropoffPod) {
+      setError("Take a photo of the delivered packages at the facility.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const geo = await captureGeo();
+      const r = await confirmCarrierDelivery(token, { pod: dropoffPod, ...geo });
+      if (!r.ok) {
+        setError(r.error || "Couldn't record the delivery.");
+        return;
+      }
+      setDropoffPod(null);
+      await refresh();
+    } catch {
+      setError(OFFLINE_MSG);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // ── render ──────────────────────────────────────────────────────────────
   if (!state) {
     return (
@@ -308,6 +336,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
       revoked: "This assignment has been reassigned and is no longer active.",
       declined: "This assignment was declined.",
       completed: "This run is complete. Thank you!",
+      delivered:
+        "Delivered — thank you! The facility will confirm receipt of the items. Nothing more is needed from you.",
     };
     return (
       <div className={styles.page}>
@@ -413,6 +443,63 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
           </button>
           <p style={{ color: "#94a3b8", fontSize: "0.78rem", marginTop: "0.6rem" }}>
             We&apos;ll ask for your location when you continue, to confirm pickups.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.step === "dropoff") {
+    const facilityName = state.dropoff?.name ?? "the Ankrah F&L facility";
+    const facilityAddress = state.dropoff?.address ?? "";
+    const mapsUrl = facilityAddress
+      ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(facilityAddress)}`
+      : null;
+    return (
+      <div className={styles.page}>
+        <div className={styles.card}>
+          {header}
+          {banner}
+          <h2 style={{ fontSize: "1.1rem", margin: "0 0 0.3rem" }}>Deliver the run</h2>
+          <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 1rem" }}>
+            All pickups are collected. Deliver everything to the facility below, then take a
+            photo of the packages at drop-off to confirm delivery.
+          </p>
+
+          <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: "0.9rem", marginBottom: "0.9rem" }}>
+            <div style={{ fontWeight: 700, color: "#0f172a" }}>{facilityName}</div>
+            <div style={{ color: "#64748b", fontSize: "0.9rem", marginTop: "0.2rem" }}>
+              {facilityAddress || "Address provided by your dispatcher."}
+            </div>
+            {mapsUrl && (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ display: "inline-flex", marginTop: "0.7rem", padding: "0.6rem 0.9rem", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.9rem" }}
+              >
+                Navigate to facility
+              </a>
+            )}
+          </div>
+
+          <LiveCapture
+            mode="document"
+            label="Proof of delivery (packages at the facility)"
+            value={dropoffPod}
+            onCapture={setDropoffPod}
+            onClear={() => setDropoffPod(null)}
+          />
+
+          <button
+            style={{ ...primaryBtn(busy || !dropoffPod), marginTop: "0.4rem" }}
+            disabled={busy || !dropoffPod}
+            onClick={deliverRun}
+          >
+            {busy ? "Submitting…" : "Confirm delivery"}
+          </button>
+          <p style={{ color: "#94a3b8", fontSize: "0.78rem", marginTop: "0.6rem" }}>
+            The facility will confirm the items received. Your payment is cleared after that check.
           </p>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   getServiceSplit,
   getCommercialSettings,
   getCarrierSettings,
+  getDropoffFacilitiesForAdmin,
 } from "@/app/actions/settings";
 import { listDiscountCodes } from "@/app/actions/discount-codes";
 import ZonesManager from "./ZonesManager";
@@ -19,6 +20,7 @@ import DiscountManager from "./DiscountManager";
 import DiscountCodesManager from "./DiscountCodesManager";
 import ServiceSplitManager from "./ServiceSplitManager";
 import CarrierManager from "./CarrierManager";
+import DropoffFacilitiesManager from "./DropoffFacilitiesManager";
 
 export default async function SettingsPage() {
   const session = await getCurrentUserSession();
@@ -41,7 +43,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier] =
+  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier, facilities] =
     await Promise.all([
       getZones(),
       getCompanyHub(),
@@ -51,6 +53,7 @@ export default async function SettingsPage() {
       getCommercialSettings(),
       listDiscountCodes(),
       getCarrierSettings(),
+      getDropoffFacilitiesForAdmin(),
     ]);
 
   return (
@@ -59,6 +62,7 @@ export default async function SettingsPage() {
       <TaxManager initialTax={tax} />
       <CommercialManager initialCommercial={commercial} />
       <CarrierManager initialCarrier={carrier} />
+      <DropoffFacilitiesManager initialFacilities={facilities} />
       <ServiceSplitManager initialSplit={split} />
       <DiscountManager initialDiscount={discount} />
       <DiscountCodesManager initialCodes={discountCodes} />

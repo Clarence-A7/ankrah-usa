@@ -115,6 +115,7 @@ type StatusKey = (typeof STATUS_TABS)[number]["key"];
 interface ReceiveTarget {
   id: string;
   invoiceNumber: string;
+  items: { id: string; itemType: string; quantity: number }[];
 }
 
 interface QRTarget {
@@ -346,13 +347,19 @@ export default function PickupsTableClient({
   };
 
   const handleMarkReceived = (row: any) => {
-    setReceiveTargets([{ id: row.id, invoiceNumber: row.invoiceNumber }]);
+    setReceiveTargets([
+      { id: row.id, invoiceNumber: row.invoiceNumber, items: row.items || [] },
+    ]);
   };
 
   const handleBulkMarkReceived = () => {
     const targets = filteredData
       .filter((row) => selectedIds.includes(row.id))
-      .map((row) => ({ id: row.id, invoiceNumber: row.invoiceNumber }));
+      .map((row) => ({
+        id: row.id,
+        invoiceNumber: row.invoiceNumber,
+        items: row.items || [],
+      }));
     setReceiveTargets(targets);
   };
 
@@ -838,7 +845,9 @@ export default function PickupsTableClient({
             )}
 
           <input
-            type="text"
+            type="search"
+            name="pickupSearch"
+            autoComplete="off"
             placeholder="Search by invoice #, consigner, or phone"
             className={styles.searchInput}
             value={searchTerm}

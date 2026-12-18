@@ -133,6 +133,11 @@ model ManifestItem {
   updatedAt       DateTime @updatedAt
   invoiceId       String
   scannedQuantity Int      @default(0)
+  // Pieces confirmed received at ORIGIN by an admin's per-item Mark as Received
+  // (independent of scannedQuantity/loadedQuantity). A value below `quantity` on a
+  // received invoice means a short count — e.g. a contracted carrier delivered fewer
+  // pieces than collected.
+  receivedQuantity Int     @default(0)
   // Pieces loaded into the container at ORIGIN (containerization). Independent
   // of scannedQuantity, which is the DESTINATION receive count. Persists the
   // loading tally so a half-loaded container can be saved and resumed later.
@@ -463,6 +468,16 @@ model CarrierDispatch {
   otpAttempts            Int                  @default(0)
   revokedAt              DateTime?
   supersededByDispatchId String?              @db.VarChar(191) // set when reassigned → the replacement dispatch
+  // Drop-off facility the run must be delivered to, snapshotted from the saved
+  // facility list (app_settings) at dispatch time so later edits don't rewrite history.
+  dropoffName            String?              @db.VarChar(191)
+  dropoffAddress         String?              @db.VarChar(512)
+  // Driver's drop-off CLAIM: a POD photo (kind "dropoff_pod") + this timestamp and
+  // best-effort location. NOT proof of receipt — the run only truly completes when
+  // an admin confirms receipt (per-item Mark as Received). status: ...|delivered|completed
+  deliveredAt            DateTime?
+  deliveryLat            Decimal?             @db.Decimal(10, 7)
+  deliveryLng            Decimal?             @db.Decimal(10, 7)
   createdById            String               @db.VarChar(50)
   createdAt              DateTime             @default(now())
   expiresAt              DateTime
@@ -479,7 +494,7 @@ model PickupVerification {
   id                String          @id @default(uuid())
   carrierDispatchId String
   invoiceId         String? // the pickup being collected (null for the enrolment selfie/license)
-  kind              String          @db.VarChar(20) // selfie | license | collect_location | collect_selfie
+  kind              String          @db.VarChar(20) // selfie | license | collect_location | collect_selfie | dropoff_pod
   photo             String?         @db.MediumText
   lat               Decimal?        @db.Decimal(10, 7)
   lng               Decimal?        @db.Decimal(10, 7)

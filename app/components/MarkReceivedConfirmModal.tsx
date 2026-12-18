@@ -3,9 +3,16 @@
 import React, { useState } from "react";
 import { X, CheckCircle2, AlertTriangle, PackageCheck } from "lucide-react";
 
+interface ReceiveItem {
+  id: string;
+  itemType: string;
+  quantity: number;
+}
+
 interface ReceiveTarget {
   id: string;
   invoiceNumber: string;
+  items: ReceiveItem[];
 }
 
 interface MarkReceivedConfirmModalProps {
@@ -25,6 +32,9 @@ export default function MarkReceivedConfirmModal({
 }: MarkReceivedConfirmModalProps) {
   const [flowState, setFlowState] = useState<FlowState>("confirming");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // Items the admin has UNCHECKED (not physically present). Everything starts
+  // checked (received); unchecking records a short count for that item.
+  const [missing, setMissing] = useState<Set<string>>(() => new Set());
 
   // The modal stays mounted and is toggled via `isOpen`, so its internal state
   // survives between opens. Without this reset, reopening the dialog for a new
@@ -38,10 +48,25 @@ export default function MarkReceivedConfirmModal({
     if (isOpen) {
       setFlowState("confirming");
       setErrorMessage(null);
+      setMissing(new Set()); // everything starts checked (received) on each open
     }
   }
 
   if (!isOpen) return null;
+
+  const toggleItem = (itemId: string) => {
+    setMissing((prev) => {
+      const next = new Set(prev);
+      if (next.has(itemId)) next.delete(itemId);
+      else next.add(itemId);
+      return next;
+    });
+  };
+
+  const shortCount = targets.reduce(
+    (sum, t) => sum + t.items.filter((it) => missing.has(it.id)).length,
+    0,
+  );
 
   const isBulk = targets.length > 1;
 
@@ -56,7 +81,16 @@ export default function MarkReceivedConfirmModal({
       const response = await fetch("/api/shipments/mark-received", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: targets.map((t) => t.id) }),
+        body: JSON.stringify({
+          invoices: targets.map((t) => ({
+            id: t.id,
+            // Checked items = received; unchecked (missing) are left out and
+            // recorded as a short count server-side.
+            receivedItemIds: t.items
+              .filter((it) => !missing.has(it.id))
+              .map((it) => it.id),
+          })),
+        }),
       });
 
       if (!response.ok) {
@@ -114,18 +148,47 @@ export default function MarkReceivedConfirmModal({
         </div>
 
         <p className="mrModalSubtitle">
-          {isBulk
-            ? "Confirm the invoices below have physically arrived at the origin warehouse."
-            : "Confirm this invoice has physically arrived at the origin warehouse."}
+          Tick the items you physically have. Leave any missing item unchecked —
+          it&apos;s recorded as a short count against this pickup.
         </p>
 
-        <ul className="mrModalList">
+        <div className="mrModalList">
           {targets.map((t) => (
-            <li key={t.id} className="mrModalListItem">
-              {t.invoiceNumber}
-            </li>
+            <div key={t.id} className="mrModalInvoiceGroup">
+              <div className="mrModalInvoiceHead">{t.invoiceNumber}</div>
+              {t.items.length === 0 ? (
+                <div className="mrModalNoItems">No items listed on this invoice.</div>
+              ) : (
+                t.items.map((it) => {
+                  const received = !missing.has(it.id);
+                  return (
+                    <label key={it.id} className="mrModalItemRow">
+                      <input
+                        type="checkbox"
+                        checked={received}
+                        onChange={() => toggleItem(it.id)}
+                        disabled={isBusy || flowState === "done"}
+                      />
+                      <span className={received ? "" : "mrModalItemMissing"}>
+                        {it.itemType} · qty {it.quantity}
+                        {!received ? " — missing" : ""}
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
           ))}
-        </ul>
+        </div>
+
+        {shortCount > 0 && flowState !== "done" && (
+          <div className="mrModalWarnBanner">
+            <AlertTriangle size={16} />
+            <span>
+              {`${shortCount} ${shortCount === 1 ? "item" : "items"} marked missing — they'll be recorded as not received.`}
+            </span>
+          </div>
+        )}
 
         {flowState === "error" && errorMessage && (
           <div className="mrModalErrorBanner">
@@ -244,6 +307,53 @@ export default function MarkReceivedConfirmModal({
         }
         .mrModalListItem:last-child {
           border-bottom: none;
+        }
+        .mrModalInvoiceGroup {
+          padding: 0.5rem 0.75rem;
+          border-bottom: 1px solid #f3f4f6;
+        }
+        .mrModalInvoiceGroup:last-child {
+          border-bottom: none;
+        }
+        .mrModalInvoiceHead {
+          font-size: 0.8125rem;
+          font-weight: 700;
+          color: #111827;
+          margin-bottom: 0.35rem;
+        }
+        .mrModalNoItems {
+          font-size: 0.8125rem;
+          color: #9ca3af;
+        }
+        .mrModalItemRow {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          padding: 0.2rem 0;
+          font-size: 0.85rem;
+          color: #374151;
+          cursor: pointer;
+        }
+        .mrModalItemRow input {
+          width: 1rem;
+          height: 1rem;
+          flex-shrink: 0;
+          cursor: pointer;
+        }
+        .mrModalItemMissing {
+          color: #b91c1c;
+          text-decoration: line-through;
+        }
+        .mrModalWarnBanner {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          padding: 0.625rem 0.75rem;
+          border-radius: 8px;
+          font-size: 0.8125rem;
+          margin-bottom: 0.75rem;
+          background: #fffbeb;
+          color: #b45309;
         }
         .mrModalErrorBanner,
         .mrModalProgressBanner,

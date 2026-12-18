@@ -108,9 +108,24 @@ export interface CarrierDispatchDetail {
   heldInvoiceId: string | null;
   heldAt: string | null;
   overrideInvoiceId: string | null;
+  // Drop-off facility snapshot + the driver's delivery claim (POD is in captures,
+  // kind "dropoff_pod"). The run truly completes on admin receipt, not this claim.
+  dropoffName: string | null;
+  dropoffAddress: string | null;
+  deliveredAt: string | null;
+  deliveryLat: number | null;
+  deliveryLng: number | null;
   createdAt: string;
   expiresAt: string;
-  invoices: Array<{ id: string; invoiceNumber: string; status: string; consignerName: string; pickupCity: string | null }>;
+  invoices: Array<{
+    id: string;
+    invoiceNumber: string;
+    status: string;
+    consignerName: string;
+    pickupCity: string | null;
+    orderedUnits: number; // total cargo pieces expected
+    receivedUnits: number; // pieces an admin confirmed received (short if < ordered)
+  }>;
   captures: CarrierCapture[];
 }
 
@@ -120,7 +135,14 @@ export async function getCarrierDispatchDetail(id: string): Promise<CarrierDispa
     where: { id },
     include: {
       invoices: {
-        select: { id: true, invoiceNumber: true, status: true, consignerName: true, pickupCity: true },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          status: true,
+          consignerName: true,
+          pickupCity: true,
+          items: { select: { quantity: true, receivedQuantity: true, isCharge: true } },
+        },
       },
       verifications: { orderBy: { capturedAt: "desc" } },
     },
@@ -155,9 +177,25 @@ export async function getCarrierDispatchDetail(id: string): Promise<CarrierDispa
     heldInvoiceId: d.heldInvoiceId,
     heldAt: d.heldAt ? d.heldAt.toISOString() : null,
     overrideInvoiceId: d.overrideInvoiceId,
+    dropoffName: d.dropoffName,
+    dropoffAddress: d.dropoffAddress,
+    deliveredAt: d.deliveredAt ? d.deliveredAt.toISOString() : null,
+    deliveryLat: d.deliveryLat == null ? null : Number(d.deliveryLat),
+    deliveryLng: d.deliveryLng == null ? null : Number(d.deliveryLng),
     createdAt: d.createdAt.toISOString(),
     expiresAt: d.expiresAt.toISOString(),
-    invoices: d.invoices,
+    invoices: d.invoices.map((inv) => {
+      const cargo = inv.items.filter((it) => !it.isCharge);
+      return {
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        status: inv.status,
+        consignerName: inv.consignerName,
+        pickupCity: inv.pickupCity,
+        orderedUnits: cargo.reduce((s, it) => s + it.quantity, 0),
+        receivedUnits: cargo.reduce((s, it) => s + it.receivedQuantity, 0),
+      };
+    }),
     captures: d.verifications.map((v) => ({
       id: v.id,
       kind: v.kind,
