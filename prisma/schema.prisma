@@ -115,6 +115,7 @@ model Invoice {
   deliveryProof         DeliveryProof?
   screeningResults      ScreeningResult[]
   carrierDispatch       CarrierDispatch?  @relation(fields: [carrierDispatchId], references: [id])
+  labelSet              InvoiceLabelSet?
 
   @@index([containerId], map: "invoices_containerId_fkey")
   @@index([screeningStatus], map: "idx_invoices_screeningStatus")
@@ -122,6 +123,26 @@ model Invoice {
   @@index([pickupDriver], map: "invoices_assignedDriver_idx")
   @@index([carrierDispatchId], map: "invoices_carrierDispatchId_idx")
   @@map("invoices")
+}
+
+// Frozen QR-label set for an invoice. Saved the first time "Label" is clicked
+// (app/actions/invoice-labels.ts). `payload` is a JSON array of LabelEntry
+// (app/lib/invoice-labels.ts) — the exact per-piece labels generated then. Every
+// later reprint renders this saved set verbatim, so it matches the stickers
+// already on the boxes even if the invoice's items are edited afterward. A
+// super-admin can force a regenerate, which overwrites `payload` + stamps
+// `regeneratedAt`.
+model InvoiceLabelSet {
+  id            String   @id @default(uuid())
+  invoiceId     String   @unique
+  invoice       Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  payload       String   @db.MediumText // JSON array of LabelEntry
+  pieceCount    Int      @default(0)
+  generatedById String?  @db.VarChar(50) // users.id of whoever first generated it
+  generatedAt   DateTime @default(now())
+  regeneratedAt DateTime? // set when a super-admin force-regenerated the set
+
+  @@map("invoice_label_sets")
 }
 
 model ManifestItem {

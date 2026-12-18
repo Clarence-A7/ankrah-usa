@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { useAuth } from "./providers/AuthProvider";
 import PodViewerModal from "./PodViewerModal";
+import PrintInvoiceQRModal from "./PrintInvoiceQRModal";
 import { DriverDetailsModal } from "./DriverDetailsModal";
 import type { DriverTarget } from "../actions/driver-details";
 import styles from "../dashboard/styles/dashboard.module.css";
@@ -90,6 +91,7 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
 }) => {
   const { user, isLoading } = useAuth();
   const [podOpen, setPodOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
   const [driverTarget, setDriverTarget] = useState<DriverTarget | null>(null);
 
   if (!isOpen || !container || isLoading || !user) return null;
@@ -133,6 +135,14 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
       user.role === "origin_admin" ||
       user.role === "destination_admin") &&
     container.status === "Delivered";
+
+  // View / reprint this invoice's saved QR labels (same codes as first printed),
+  // reachable anytime — including after the invoice leaves the pickups list.
+  const canPrintLabels =
+    (user.role === "super_admin" ||
+      user.role === "origin_admin" ||
+      user.role === "destination_admin") &&
+    Boolean(container.invoiceNumber);
 
   const renderPaymentBadge = () => {
     const due = Number(container.amountDue || 0);
@@ -376,6 +386,27 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
                 View POD
               </button>
             )}
+            {canPrintLabels && (
+              <button
+                type="button"
+                onClick={() => setLabelsOpen(true)}
+                title="View or reprint this invoice's QR labels"
+                style={{
+                  marginLeft: canViewPod ? 8 : "auto",
+                  marginTop: 8,
+                  padding: "6px 14px",
+                  fontSize: "0.75rem",
+                  fontWeight: 600,
+                  color: "#fff",
+                  background: "#334155",
+                  border: "none",
+                  borderRadius: 8,
+                  cursor: "pointer",
+                }}
+              >
+                Reprint Labels
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -387,6 +418,13 @@ export const InvoiceDetailsModal: React.FC<ContainerDetailsModalProps> = ({
       invoiceNumber={container.invoiceNumber || container.id}
       onClose={() => setPodOpen(false)}
     />
+
+    {labelsOpen && container.invoiceNumber && (
+      <PrintInvoiceQRModal
+        invoices={[{ invoiceNumber: container.invoiceNumber }]}
+        onClose={() => setLabelsOpen(false)}
+      />
+    )}
 
     <DriverDetailsModal target={driverTarget} onClose={() => setDriverTarget(null)} />
     </>
