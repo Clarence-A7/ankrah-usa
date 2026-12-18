@@ -4,8 +4,11 @@ import React, { useEffect, useState } from "react";
 import {
   listCarrierDispatches,
   getCarrierDispatchDetail,
+  approveCarrierHold,
+  dismissCarrierHold,
   type CarrierDispatchRow,
   type CarrierDispatchDetail,
+  type CarrierCapture,
 } from "../../../actions/carrier-admin";
 
 const STATUS_COLORS: Record<string, { bg: string; text: string }> = {
@@ -42,11 +45,12 @@ export default function CarriersClient() {
   const [loading, setLoading] = useState(true);
   const [detail, setDetail] = useState<CarrierDispatchDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [resolving, setResolving] = useState(false);
 
   useEffect(() => {
     let cancel = false;
-    setLoading(true);
     const t = setTimeout(() => {
+      setLoading(true);
       listCarrierDispatches(q)
         .then((r) => {
           if (!cancel) setRows(r);
@@ -66,6 +70,18 @@ export default function CarriersClient() {
     const d = await getCarrierDispatchDetail(id);
     setLoadingDetail(false);
     setDetail(d);
+  }
+
+  async function resolveHold(kind: "approve" | "dismiss") {
+    if (!detail) return;
+    setResolving(true);
+    const r = kind === "approve" ? await approveCarrierHold(detail.id) : await dismissCarrierHold(detail.id);
+    if (r.ok) {
+      const [d, list] = await Promise.all([getCarrierDispatchDetail(detail.id), listCarrierDispatches(q)]);
+      setDetail(d);
+      setRows(list);
+    }
+    setResolving(false);
   }
 
   return (
@@ -121,6 +137,13 @@ export default function CarriersClient() {
                   </td>
                   <td style={{ padding: "0.6rem 0.8rem" }}>
                     <StatusPill status={r.status} />
+                    {r.held && (
+                      <div style={{ marginTop: 4 }}>
+                        <span style={{ background: "#fef2f2", color: "#b91c1c", borderRadius: 9999, padding: "0.1rem 0.5rem", fontSize: "0.68rem", fontWeight: 800 }}>
+                          needs approval
+                        </span>
+                      </div>
+                    )}
                   </td>
                   <td style={{ padding: "0.6rem 0.8rem", color: "#64748b" }}>{fmt(r.createdAt)}</td>
                   <td style={{ padding: "0.6rem 0.8rem" }}>
@@ -136,21 +159,57 @@ export default function CarriersClient() {
       )}
 
       {(detail || loadingDetail) && (
-        <DetailModal detail={detail} loading={loadingDetail} onClose={() => setDetail(null)} />
+        <DetailModal
+          detail={detail}
+          loading={loadingDetail}
+          resolving={resolving}
+          onApprove={() => resolveHold("approve")}
+          onDismiss={() => resolveHold("dismiss")}
+          onClose={() => setDetail(null)}
+        />
       )}
     </div>
   );
 }
 
+function verdictPill(verdict: string | null): { label: string; bg: string; text: string } | null {
+  if (!verdict) return null;
+  const map: Record<string, { label: string; bg: string; text: string }> = {
+    match: { label: "Face match", bg: "#ecfdf5", text: "#15803d" },
+    mismatch: { label: "No match", bg: "#fef2f2", text: "#b91c1c" },
+    uncertain: { label: "Uncertain", bg: "#fffbeb", text: "#b45309" },
+    error: { label: "Unverified", bg: "#f1f5f9", text: "#475569" },
+    override: { label: "Admin override", bg: "#eff6ff", text: "#1d4ed8" },
+  };
+  return map[verdict] ?? { label: verdict, bg: "#f1f5f9", text: "#475569" };
+}
+
 function DetailModal({
   detail,
   loading,
+  resolving,
+  onApprove,
+  onDismiss,
   onClose,
 }: {
   detail: CarrierDispatchDetail | null;
   loading: boolean;
+  resolving: boolean;
+  onApprove: () => void;
+  onDismiss: () => void;
   onClose: () => void;
 }) {
+  const heldInvoice =
+    detail && detail.heldInvoiceId
+      ? detail.invoices.find((i) => i.id === detail.heldInvoiceId)
+      : null;
+  const enrolmentSelfie: CarrierCapture | undefined = detail
+    ? detail.captures.filter((c) => c.kind === "selfie" && !c.invoiceId).at(-1)
+    : undefined;
+  const latestArrival: CarrierCapture | undefined =
+    detail && detail.heldInvoiceId
+      ? detail.captures.find((c) => c.kind === "collect_selfie" && c.invoiceId === detail.heldInvoiceId)
+      : undefined;
   return (
     <div
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", display: "flex", justifyContent: "center", alignItems: "flex-start", padding: "2rem 1rem", zIndex: 1000, overflowY: "auto" }}
@@ -171,6 +230,45 @@ function DetailModal({
               </div>
               <StatusPill status={detail.status} />
             </div>
+
+            {detail.heldInvoiceId && (
+              <div style={{ background: "#fef2f2", border: "1px solid #fecaca", borderRadius: 10, padding: "1rem", marginBottom: "1rem" }}>
+                <div style={{ fontWeight: 800, color: "#b91c1c", marginBottom: "0.2rem" }}>
+                  Pickup needs approval
+                </div>
+                <div style={{ fontSize: "0.85rem", color: "#7f1d1d", marginBottom: "0.7rem" }}>
+                  The arrival selfie for{" "}
+                  <strong>{heldInvoice ? heldInvoice.invoiceNumber : "a pickup"}</strong> could not be
+                  matched to the enrolment selfie{detail.heldAt ? ` · ${fmt(detail.heldAt)}` : ""}. Compare
+                  the two photos and approve to let the driver collect, or dismiss and reassign the pickup.
+                </div>
+                <div style={{ display: "flex", gap: "0.8rem", flexWrap: "wrap", marginBottom: "0.8rem" }}>
+                  {enrolmentSelfie?.photo && <Figure label="Enrolment selfie" src={enrolmentSelfie.photo} />}
+                  {latestArrival?.photo && <Figure label="Arrival selfie (at pickup)" src={latestArrival.photo} />}
+                </div>
+                {latestArrival?.matchRationale && (
+                  <div style={{ fontSize: "0.8rem", color: "#7f1d1d", marginBottom: "0.7rem" }}>
+                    Model note: {latestArrival.matchRationale}
+                  </div>
+                )}
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button
+                    onClick={onApprove}
+                    disabled={resolving}
+                    style={{ padding: "0.5rem 1.1rem", borderRadius: 8, border: "none", background: resolving ? "#86efac" : "#15803d", color: "white", fontWeight: 700, cursor: resolving ? "not-allowed" : "pointer" }}
+                  >
+                    {resolving ? "Working…" : "Approve — let them collect"}
+                  </button>
+                  <button
+                    onClick={onDismiss}
+                    disabled={resolving}
+                    style={{ padding: "0.5rem 1.1rem", borderRadius: 8, border: "1px solid #cbd5e1", background: "white", color: "#334155", fontWeight: 600, cursor: resolving ? "not-allowed" : "pointer" }}
+                  >
+                    Dismiss alert
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div style={{ display: "flex", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
               {detail.driverPhotoUrl && (
@@ -230,6 +328,16 @@ function DetailModal({
                 {detail.captures.map((c) => (
                   <div key={c.id} style={{ border: "1px solid #e2e8f0", borderRadius: 8, padding: "0.4rem" }}>
                     <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#475569", textTransform: "capitalize" }}>{c.kind.replace(/_/g, " ")}</div>
+                    {(() => {
+                      const vp = verdictPill(c.matchVerdict);
+                      return vp ? (
+                        <div style={{ marginTop: 2 }}>
+                          <span style={{ background: vp.bg, color: vp.text, borderRadius: 9999, padding: "0.05rem 0.45rem", fontSize: "0.66rem", fontWeight: 800 }}>
+                            {vp.label}
+                          </span>
+                        </div>
+                      ) : null;
+                    })()}
                     {c.photo && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={c.photo} alt={c.kind} style={{ width: "100%", height: 90, objectFit: "cover", borderRadius: 6, margin: "0.3rem 0" }} />

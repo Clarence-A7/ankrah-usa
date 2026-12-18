@@ -25,6 +25,7 @@ export interface CarrierDispatchRow {
   expiresAt: string;
   pickupCount: number;
   hasCoi: boolean;
+  held: boolean; // a pickup on this run is blocked on a failed face match, awaiting approval
 }
 
 export async function listCarrierDispatches(q?: string): Promise<CarrierDispatchRow[]> {
@@ -60,6 +61,7 @@ export async function listCarrierDispatches(q?: string): Promise<CarrierDispatch
     expiresAt: d.expiresAt.toISOString(),
     pickupCount: d._count.invoices,
     hasCoi: !!d.coiUrl,
+    held: !!d.heldInvoiceId,
   }));
 }
 
@@ -71,6 +73,9 @@ export interface CarrierCapture {
   lng: number | null;
   locationDenied: boolean;
   invoiceId: string | null;
+  matchVerdict: string | null;
+  matchRationale: string | null;
+  matchCheckedAt: string | null;
   capturedAt: string;
 }
 
@@ -100,6 +105,9 @@ export interface CarrierDispatchDetail {
   agreementIp: string | null;
   licensePhotoUrl: string | null;
   lastSelfieAt: string | null;
+  heldInvoiceId: string | null;
+  heldAt: string | null;
+  overrideInvoiceId: string | null;
   createdAt: string;
   expiresAt: string;
   invoices: Array<{ id: string; invoiceNumber: string; status: string; consignerName: string; pickupCity: string | null }>;
@@ -144,6 +152,9 @@ export async function getCarrierDispatchDetail(id: string): Promise<CarrierDispa
     agreementIp: d.agreementIp,
     licensePhotoUrl: d.licensePhotoUrl,
     lastSelfieAt: d.lastSelfieAt ? d.lastSelfieAt.toISOString() : null,
+    heldInvoiceId: d.heldInvoiceId,
+    heldAt: d.heldAt ? d.heldAt.toISOString() : null,
+    overrideInvoiceId: d.overrideInvoiceId,
     createdAt: d.createdAt.toISOString(),
     expiresAt: d.expiresAt.toISOString(),
     invoices: d.invoices,
@@ -155,7 +166,60 @@ export async function getCarrierDispatchDetail(id: string): Promise<CarrierDispa
       lng: v.lng == null ? null : Number(v.lng),
       locationDenied: v.locationDenied,
       invoiceId: v.invoiceId,
+      matchVerdict: v.matchVerdict,
+      matchRationale: v.matchRationale,
+      matchCheckedAt: v.matchCheckedAt ? v.matchCheckedAt.toISOString() : null,
       capturedAt: v.capturedAt.toISOString(),
     })),
   };
+}
+
+// ── Resolve a held pickup ─────────────────────────────────────────────────────
+// A collect is blocked when the driver's arrival selfie keeps failing the face
+// match. An admin reviews the selfies and either approves it (the driver may
+// then collect that one pickup without re-matching) or dismisses the alert.
+
+export async function approveCarrierHold(
+  dispatchId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getSession();
+  if (!session?.userId || !ALLOWED_ROLES.includes(session.role)) {
+    return { ok: false, error: "Not authorized." };
+  }
+  const d = await db.carrierDispatch.findUnique({
+    where: { id: dispatchId },
+    select: { id: true, heldInvoiceId: true },
+  });
+  if (!d) return { ok: false, error: "Dispatch not found." };
+  if (!d.heldInvoiceId) return { ok: false, error: "There is no pickup awaiting approval." };
+  await db.carrierDispatch.update({
+    where: { id: d.id },
+    data: {
+      overrideInvoiceId: d.heldInvoiceId,
+      overrideById: session.userId,
+      overrideAt: new Date(),
+      heldInvoiceId: null,
+      heldAt: null,
+    },
+  });
+  return { ok: true };
+}
+
+export async function dismissCarrierHold(
+  dispatchId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const session = await getSession();
+  if (!session?.userId || !ALLOWED_ROLES.includes(session.role)) {
+    return { ok: false, error: "Not authorized." };
+  }
+  const d = await db.carrierDispatch.findUnique({
+    where: { id: dispatchId },
+    select: { id: true },
+  });
+  if (!d) return { ok: false, error: "Dispatch not found." };
+  await db.carrierDispatch.update({
+    where: { id: d.id },
+    data: { heldInvoiceId: null, heldAt: null },
+  });
+  return { ok: true };
 }

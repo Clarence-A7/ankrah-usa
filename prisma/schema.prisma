@@ -451,8 +451,13 @@ model CarrierDispatch {
   agreementText          String?              @db.Text // snapshot of the agreement the driver accepted
   agreementAcceptedAt    DateTime?
   agreementIp            String?              @db.VarChar(64)
-  licensePhotoUrl        String?              @db.MediumText // driver's license, captured on the first collect
-  lastSelfieAt           DateTime? // drives the intermittent selfie re-verify
+  licensePhotoUrl        String?              @db.MediumText // driver's license, captured at enrolment (first identity step)
+  lastSelfieAt           DateTime? // timestamp of the enrolment / latest arrival selfie
+  heldInvoiceId          String?              @db.VarChar(191) // a pickup whose collect is blocked awaiting admin approval (face match failed)
+  heldAt                 DateTime?
+  overrideInvoiceId      String?              @db.VarChar(191) // a pickup an admin approved to collect despite a failed face match (consumed on next collect)
+  overrideById           String?              @db.VarChar(50)
+  overrideAt             DateTime?
   otpHash                String?              @db.VarChar(64) // SHA-256 of the current link-open OTP
   otpExpiresAt           DateTime?
   otpAttempts            Int                  @default(0)
@@ -473,12 +478,15 @@ model CarrierDispatch {
 model PickupVerification {
   id                String          @id @default(uuid())
   carrierDispatchId String
-  invoiceId         String? // the pickup being collected (null for a run-level selfie re-verify)
-  kind              String          @db.VarChar(20) // selfie | license | collect_location
+  invoiceId         String? // the pickup being collected (null for the enrolment selfie/license)
+  kind              String          @db.VarChar(20) // selfie | license | collect_location | collect_selfie
   photo             String?         @db.MediumText
   lat               Decimal?        @db.Decimal(10, 7)
   lng               Decimal?        @db.Decimal(10, 7)
   locationDenied    Boolean         @default(false) // true when the driver blocked geolocation
+  matchVerdict      String?         @db.VarChar(16) // face-match result for an arrival selfie: match | uncertain | mismatch | error | override
+  matchRationale    String?         @db.Text // short model explanation of the verdict
+  matchCheckedAt    DateTime?
   capturedAt        DateTime        @default(now())
   dispatch          CarrierDispatch @relation(fields: [carrierDispatchId], references: [id], onDelete: Cascade)
 

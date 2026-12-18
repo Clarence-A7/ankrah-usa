@@ -7,7 +7,6 @@ import {
   verifyCarrierOtp,
   respondToAgreement,
   submitCarrierIdentity,
-  submitCarrierSelfie,
   collectCarrierPickup,
   type CarrierRunState,
 } from "../../actions/carrier-link";
@@ -56,16 +55,16 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
 
   // otp (the code arrives in the assignment email; "Resend code" refreshes it)
   const [code, setCode] = useState("");
-  // identity
+  // identity (enrolment)
   const [selfie, setSelfie] = useState<string | null>(null);
   const [license, setLicense] = useState<string | null>(null);
-  // run re-verify
-  const [reverifyFor, setReverifyFor] = useState<string | null>(null);
-  const [reverifySelfie, setReverifySelfie] = useState<string | null>(null);
-  // collect confirmation — the pickup whose items the driver is confirming receipt of
+  // collect flow — confirm items, then a fresh arrival selfie that's face-matched
   const [confirmPickup, setConfirmPickup] = useState<
     NonNullable<CarrierRunState["pickups"]>[number] | null
   >(null);
+  const [collectPhase, setCollectPhase] = useState<"items" | "selfie">("items");
+  const [arrivalSelfie, setArrivalSelfie] = useState<string | null>(null);
+  const [faceError, setFaceError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const s = await getCarrierRunState(token);
@@ -186,22 +185,56 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     }
   }
 
-  async function doCollect(invoiceId: string) {
+  function openCollect(p: NonNullable<CarrierRunState["pickups"]>[number]) {
+    setConfirmPickup(p);
+    setCollectPhase("items");
+    setArrivalSelfie(null);
+    setFaceError(null);
+    setError(null);
+  }
+
+  function closeCollect() {
+    setConfirmPickup(null);
+    setCollectPhase("items");
+    setArrivalSelfie(null);
+    setFaceError(null);
+  }
+
+  // Driver confirmed the items and took the arrival selfie — run the collect.
+  // The server face-matches the selfie to the enrolment photo before collecting.
+  async function doCollect() {
+    if (!confirmPickup || !arrivalSelfie) return;
+    const id = confirmPickup.id;
     setBusy(true);
     setError(null);
+    setFaceError(null);
     try {
       const geo = await captureGeo();
-      const r = await collectCarrierPickup(token, invoiceId, geo);
-      if (r.needSelfie) {
-        setReverifyFor(invoiceId);
-        setNotice("It's been a while — take a fresh selfie, then collect.");
+      const r = await collectCarrierPickup(token, id, { selfie: arrivalSelfie, ...geo });
+      if (r.ok) {
+        closeCollect();
+        await refresh();
         return;
       }
-      if (!r.ok) {
-        setError(r.error || "Couldn't record the collection.");
+      if (r.held) {
+        closeCollect();
+        setNotice(
+          "We couldn't confirm it's you, so your dispatcher has been asked to approve this pickup. You'll be able to collect once they do.",
+        );
+        await refresh();
         return;
       }
-      await refresh();
+      if (r.retry) {
+        setArrivalSelfie(null);
+        const left = r.attemptsLeft ?? 0;
+        setFaceError(
+          `We couldn't confirm it's you. Face the camera in good light, remove any hat or sunglasses, and try again.${
+            left ? ` ${left} ${left === 1 ? "try" : "tries"} left.` : ""
+          }`,
+        );
+        return;
+      }
+      setError(r.error || "Couldn't record the collection.");
     } catch {
       setError(OFFLINE_MSG);
     } finally {
@@ -209,39 +242,11 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
     }
   }
 
-  // Driver tapped Collect and confirmed (in the modal) they have every listed
-  // item; close the sheet and run the actual collect (geo + mark collected).
-  async function confirmAndCollect() {
-    if (!confirmPickup) return;
-    const id = confirmPickup.id;
-    setConfirmPickup(null);
-    await doCollect(id);
-  }
-
-  async function submitReverify() {
-    if (!reverifySelfie) {
-      setError("Take a selfie first.");
-      return;
-    }
+  // "Check again" on a held pickup — reloads to see if an admin has approved it.
+  async function checkAgain() {
     setBusy(true);
     setError(null);
     try {
-      const geo = await captureGeo();
-      const r = await submitCarrierSelfie(token, { selfie: reverifySelfie, ...geo });
-      if (!r.ok) {
-        setError(r.error || "Couldn't save your selfie.");
-        return;
-      }
-      const target = reverifyFor;
-      setReverifySelfie(null);
-      setReverifyFor(null);
-      setNotice(null);
-      // Retry the collect that triggered the re-verify.
-      if (target) {
-        const geo2 = await captureGeo();
-        const c = await collectCarrierPickup(token, target, geo2);
-        if (!c.ok && !c.needSelfie) setError(c.error || "Couldn't collect.");
-      }
       await refresh();
     } catch {
       setError(OFFLINE_MSG);
@@ -429,18 +434,8 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
           {pending.length} to collect{done.length ? ` · ${done.length} done` : ""}.
         </p>
 
-        {reverifyFor && (
-          <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: "0.9rem", marginBottom: "1rem" }}>
-            <div style={{ fontWeight: 700, color: "#9a3412", marginBottom: "0.5rem" }}>Quick re-check</div>
-            <LiveCapture mode="selfie" label="Fresh live selfie" value={reverifySelfie} onCapture={setReverifySelfie} onClear={() => setReverifySelfie(null)} />
-            <button style={primaryBtn(busy || !reverifySelfie)} disabled={busy || !reverifySelfie} onClick={submitReverify}>
-              {busy ? "Working…" : "Submit & collect"}
-            </button>
-          </div>
-        )}
-
         {pending.map((p) => (
-          <PickupCard key={p.id} p={p} busy={busy} onCollect={() => setConfirmPickup(p)} />
+          <PickupCard key={p.id} p={p} busy={busy} onCollect={() => openCollect(p)} onCheckAgain={checkAgain} />
         ))}
 
         {done.map((p) => (
@@ -454,48 +449,90 @@ export function CarrierLinkClient({ token, declineHint }: { token: string; decli
         <div
           role="dialog"
           aria-modal="true"
-          onClick={() => !busy && setConfirmPickup(null)}
+          onClick={() => !busy && closeCollect()}
           style={{ position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)", display: "flex", alignItems: "center", justifyContent: "center", padding: "1rem", zIndex: 50 }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             style={{ background: "#fff", borderRadius: 14, padding: "1.1rem", width: "100%", maxWidth: 440, boxShadow: "0 12px 40px rgba(0,0,0,0.25)", maxHeight: "85vh", overflowY: "auto" }}
           >
-            <h3 style={{ margin: "0 0 0.25rem", fontSize: "1.05rem" }}>
-              Confirm pickup · {confirmPickup.invoiceNumber}
-            </h3>
-            <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
-              Confirm you have received <strong>every</strong> item below
-              {confirmPickup.consignerName ? ` from ${confirmPickup.consignerName}` : ""}. Only
-              collect once you physically have them all.
-            </p>
-            <ul style={{ margin: "0 0 1rem", paddingLeft: "1.2rem", color: "#334155", fontSize: "0.92rem" }}>
-              {confirmPickup.items.length === 0 ? (
-                <li>No items listed for this pickup.</li>
-              ) : (
-                confirmPickup.items.map((it, i) => (
-                  <li key={i} style={{ marginBottom: "0.3rem" }}>
-                    {it.itemType} · qty {it.quantity}
-                  </li>
-                ))
-              )}
-            </ul>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
-              <button
-                onClick={() => setConfirmPickup(null)}
-                disabled={busy}
-                style={{ flex: 1, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", fontWeight: 600, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={confirmAndCollect}
-                disabled={busy}
-                style={{ flex: 2, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
-              >
-                {busy ? "Working…" : "I have all items — Collect"}
-              </button>
-            </div>
+            {collectPhase === "items" ? (
+              <>
+                <h3 style={{ margin: "0 0 0.25rem", fontSize: "1.05rem" }}>
+                  Confirm pickup · {confirmPickup.invoiceNumber}
+                </h3>
+                <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+                  Confirm you have received <strong>every</strong> item below
+                  {confirmPickup.consignerName ? ` from ${confirmPickup.consignerName}` : ""}. Only
+                  collect once you physically have them all.
+                </p>
+                <ul style={{ margin: "0 0 1rem", paddingLeft: "1.2rem", color: "#334155", fontSize: "0.92rem" }}>
+                  {confirmPickup.items.length === 0 ? (
+                    <li>No items listed for this pickup.</li>
+                  ) : (
+                    confirmPickup.items.map((it, i) => (
+                      <li key={i} style={{ marginBottom: "0.3rem" }}>
+                        {it.itemType} · qty {it.quantity}
+                      </li>
+                    ))
+                  )}
+                </ul>
+                <div style={{ display: "flex", gap: "0.5rem" }}>
+                  <button
+                    onClick={closeCollect}
+                    disabled={busy}
+                    style={{ flex: 1, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", fontWeight: 600, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={() => {
+                      setFaceError(null);
+                      setArrivalSelfie(null);
+                      setCollectPhase("selfie");
+                    }}
+                    disabled={busy}
+                    style={{ flex: 2, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
+                  >
+                    I have all items — Continue
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h3 style={{ margin: "0 0 0.25rem", fontSize: "1.05rem" }}>Confirm it&apos;s you</h3>
+                <p style={{ color: "#64748b", fontSize: "0.9rem", margin: "0 0 0.8rem" }}>
+                  Take a quick selfie at this address. We match it to your first selfie before
+                  collecting pickup {confirmPickup.invoiceNumber}.
+                </p>
+                {faceError && (
+                  <div style={{ background: "#fffbeb", border: "1px solid #fde68a", color: "#b45309", borderRadius: 8, padding: "0.6rem 0.8rem", fontSize: "0.86rem", margin: "0 0 0.8rem" }}>
+                    {faceError}
+                  </div>
+                )}
+                <LiveCapture mode="selfie" label="Live selfie" value={arrivalSelfie} onCapture={setArrivalSelfie} onClear={() => setArrivalSelfie(null)} />
+                <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.4rem" }}>
+                  <button
+                    onClick={() => {
+                      setCollectPhase("items");
+                      setArrivalSelfie(null);
+                      setFaceError(null);
+                    }}
+                    disabled={busy}
+                    style={{ flex: 1, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", color: "#334155", fontWeight: 600, fontSize: "0.9rem", cursor: busy ? "not-allowed" : "pointer" }}
+                  >
+                    Back
+                  </button>
+                  <button
+                    onClick={doCollect}
+                    disabled={busy || !arrivalSelfie}
+                    style={{ flex: 2, padding: "0.8rem", minHeight: 44, borderRadius: 8, border: "none", background: busy || !arrivalSelfie ? "#93c5fd" : BRAND, color: "#fff", fontWeight: 700, fontSize: "0.9rem", cursor: busy || !arrivalSelfie ? "not-allowed" : "pointer" }}
+                  >
+                    {busy ? "Verifying…" : "Verify & Collect"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
@@ -740,11 +777,13 @@ function PickupCard({
   p,
   busy,
   onCollect,
+  onCheckAgain,
   done,
 }: {
   p: NonNullable<CarrierRunState["pickups"]>[number];
   busy: boolean;
   onCollect?: () => void;
+  onCheckAgain?: () => void;
   done?: boolean;
 }) {
   const address = [p.street, p.city, p.state, p.zip].filter(Boolean).join(", ");
@@ -766,6 +805,18 @@ function PickupCard({
           ))}
         </ul>
       )}
+      {!done && p.held && (
+        <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "0.6rem 0.8rem", margin: "0.8rem 0 0", fontSize: "0.85rem", color: "#1d4ed8" }}>
+          <strong>Sent to your dispatcher for approval.</strong> We couldn&apos;t confirm it&apos;s
+          you from your selfie. You&apos;ll be able to collect once they approve — no action needed
+          right now.
+        </div>
+      )}
+      {!done && p.overrideReady && (
+        <div style={{ background: "#ecfdf5", border: "1px solid #bbf7d0", borderRadius: 8, padding: "0.6rem 0.8rem", margin: "0.8rem 0 0", fontSize: "0.85rem", color: "#15803d" }}>
+          <strong>Approved by your dispatcher.</strong> Take a selfie and collect.
+        </div>
+      )}
       {!done && (
         <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.8rem", flexWrap: "wrap" }}>
           <a href={mapsUrl} target="_blank" rel="noreferrer" style={{ flex: 1, textAlign: "center", padding: "0.75rem", minHeight: 44, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: 8, background: "#f1f5f9", color: "#334155", fontWeight: 600, textDecoration: "none", fontSize: "0.9rem" }}>
@@ -776,9 +827,15 @@ function PickupCard({
               Call
             </a>
           )}
-          <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
-            Collect
-          </button>
+          {p.held && !p.overrideReady ? (
+            <button onClick={onCheckAgain} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "1px solid #2e63af", background: "#fff", color: BRAND, fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
+              {busy ? "Checking…" : "Check again"}
+            </button>
+          ) : (
+            <button onClick={onCollect} disabled={busy} style={{ flex: 1, padding: "0.75rem", minHeight: 44, borderRadius: 8, border: "none", background: busy ? "#93c5fd" : BRAND, color: "white", fontWeight: 700, cursor: busy ? "not-allowed" : "pointer", fontSize: "0.9rem" }}>
+              Collect
+            </button>
+          )}
         </div>
       )}
     </div>
