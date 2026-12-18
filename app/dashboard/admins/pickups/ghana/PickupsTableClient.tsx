@@ -119,8 +119,9 @@ interface ReceiveTarget {
 }
 
 interface QRTarget {
+  // The label set is loaded (and frozen on first access) by invoice number in
+  // PrintInvoiceQRModal, so the item list no longer needs to travel with it.
   invoiceNumber: string;
-  items: { id: string; itemType: string; quantity: number }[];
 }
 
 export default function PickupsTableClient({
@@ -376,18 +377,13 @@ export default function PickupsTableClient({
   };
 
   const handlePrintLabel = (row: any) => {
-    setQrPrintTargets([
-      { invoiceNumber: row.invoiceNumber, items: row.items || [] },
-    ]);
+    setQrPrintTargets([{ invoiceNumber: row.invoiceNumber }]);
   };
 
   const handleBulkPrintLabels = () => {
     const targets = filteredData
       .filter((row) => selectedIds.includes(row.id))
-      .map((row) => ({
-        invoiceNumber: row.invoiceNumber,
-        items: row.items || [],
-      }));
+      .map((row) => ({ invoiceNumber: row.invoiceNumber }));
     setQrPrintTargets(targets);
   };
 

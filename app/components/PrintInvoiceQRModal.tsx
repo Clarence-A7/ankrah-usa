@@ -1,86 +1,56 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { QRCodeCanvas } from "qrcode.react"; // named export in qrcode.react v3+ — generates QR client-side, no data leaves the browser
-import { X, Printer } from "lucide-react";
-
-interface QRModalItem {
-  id: string;
-  itemType: string;
-  quantity: number;
-}
-
-interface QRInvoiceGroup {
-  invoiceNumber: string;
-  items: QRModalItem[];
-}
+import { X, Printer, RefreshCw } from "lucide-react";
+import {
+  getInvoiceLabelSets,
+  regenerateInvoiceLabels,
+  type InvoiceLabelSetResult,
+} from "../actions/invoice-labels";
 
 interface PrintInvoiceQRModalProps {
-  invoices: QRInvoiceGroup[];
+  // Only the invoice number is needed — the frozen label set is loaded from the
+  // server (and frozen there on first access), so the modal never regenerates
+  // QR codes from live item data. A reprint is always the original set.
+  invoices: { invoiceNumber: string }[];
   onClose: () => void;
 }
 
-// Must match the shape lib/label-parser.ts expects for JSON QR labels, so
-// the container-loading scanner (parseItemLabel) can read these directly.
-// Field names are invoiceNumber / itemType / itemId / quantity — not
-// abbreviated (inv/type) — to match what the loading terminal destructures.
-// Still deliberately excludes PII: no consigner/consignee name, phone,
-// email, or address is ever encoded, since a printed label can be lost,
-// photographed, or left on a pallet.
-function buildQrPayload(
-  invoiceNumber: string,
-  item: QRModalItem,
-  pieceId: string,
-) {
-  return JSON.stringify({
-    invoiceNumber,
-    itemType: item.itemType,
-    // Unique per physical piece so each barrel/box carries its own label and
-    // the scanner can dedupe at the piece level if/when that's enabled.
-    itemId: pieceId,
-    // Each QR represents exactly ONE physical piece.
-    quantity: 1,
-  });
+function formatWhen(iso: string | null): string {
+  if (!iso) return "";
+  try {
+    return new Date(iso).toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  } catch {
+    return "";
+  }
 }
 
 export default function PrintInvoiceQRModal({
   invoices,
   onClose,
 }: PrintInvoiceQRModalProps) {
-  // One QR per PHYSICAL PIECE, not per item row: a "Barrel ×10" line prints 10
-  // separate labels (Piece 1..10), "2 Barrels + 2 Boxes" prints 4 — each
-  // carrying its own item name, so every piece gets its own sticker to scan.
-  const invoiceGroups = useMemo(
+  const invoiceNumbers = useMemo(
     () =>
-      invoices.map((inv) => ({
-        invoiceNumber: inv.invoiceNumber,
-        entries: inv.items.flatMap((item) => {
-          const qty = Math.max(1, Math.floor(Number(item.quantity) || 1));
-          return Array.from({ length: qty }, (_, i) => {
-            const pieceId = `${item.id}-${i + 1}`;
-            return {
-              item,
-              pieceId,
-              pieceIndex: i + 1,
-              pieceTotal: qty,
-              payload: buildQrPayload(inv.invoiceNumber, item, pieceId),
-            };
-          });
-        }),
-      })),
+      Array.from(
+        new Set(invoices.map((i) => i.invoiceNumber).filter(Boolean)),
+      ),
     [invoices],
   );
 
-  // Total QR codes to be printed (one per piece).
-  const totalItemCount = invoiceGroups.reduce(
-    (sum, group) => sum + group.entries.length,
-    0,
-  );
-
-  const isBulk = invoices.length > 1;
-  const headerTitle = isBulk
-    ? `QR Codes — ${invoices.length} Invoices`
-    : `QR Codes — Invoice ${invoices[0]?.invoiceNumber ?? ""}`;
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [sets, setSets] = useState<InvoiceLabelSetResult[]>([]);
+  const [canRegenerate, setCanRegenerate] = useState(false);
+  const [regenerating, setRegenerating] = useState<string | null>(null);
+  const [confirmRegen, setConfirmRegen] = useState<string | null>(null);
+  const [regenError, setRegenError] = useState<string | null>(null);
 
   // Each QR prints on its OWN sheet (one label per physical piece). The toggle
   // picks the paper: "letter" centres a 4x6 label on an office page (works on a
@@ -88,7 +58,70 @@ export default function PrintInvoiceQRModal({
   // label/Zebra printer later. Default letter — the common office printer.
   const [labelSize, setLabelSize] = useState<"letter" | "thermal">("letter");
 
+  // Load the frozen label sets (freezing each on first access). The server is
+  // the source of truth so a reprint is byte-identical to the originals. The
+  // modal mounts fresh each time it's opened, so initial state (loading = true)
+  // covers the first render — no synchronous setState needed here.
+  useEffect(() => {
+    let active = true;
+    getInvoiceLabelSets(invoiceNumbers)
+      .then((res) => {
+        if (!active) return;
+        if (!res.success) {
+          setError(res.error || "Could not load labels.");
+          setSets([]);
+        } else {
+          setSets(res.sets);
+          setCanRegenerate(res.canRegenerate);
+        }
+      })
+      .catch(() => {
+        if (active) setError("Could not load labels.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [invoiceNumbers]);
+
+  // Total QR codes to be printed (one per piece).
+  const totalItemCount = sets.reduce((sum, s) => sum + s.entries.length, 0);
+
+  const isBulk = invoiceNumbers.length > 1;
+  const headerTitle = isBulk
+    ? `QR Codes — ${invoiceNumbers.length} Invoices`
+    : `QR Codes — Invoice ${invoiceNumbers[0] ?? ""}`;
+
   const handlePrint = () => window.print();
+
+  // Super-admin escape hatch: discard the saved set and rebuild from current
+  // items. Two-step inline confirm (not a native dialog) because it breaks the
+  // match with any labels already applied to boxes.
+  const doRegenerate = async (invoiceNumber: string) => {
+    if (regenerating) return;
+    setRegenerating(invoiceNumber);
+    setRegenError(null);
+    try {
+      const res = await regenerateInvoiceLabels(invoiceNumber);
+      const next = res.sets[0];
+      if (res.success && next) {
+        setSets((prev) =>
+          prev.map((s) => (s.invoiceNumber === invoiceNumber ? next : s)),
+        );
+        setConfirmRegen(null);
+      } else {
+        setRegenError(res.error || "Could not regenerate labels.");
+      }
+    } catch {
+      setRegenError("Could not regenerate labels.");
+    } finally {
+      setRegenerating(null);
+    }
+  };
+
+  const nothingToPrint = !loading && !error && totalItemCount === 0;
 
   return (
     <div className="qrModalOverlay" role="dialog" aria-modal="true">
@@ -112,7 +145,12 @@ export default function PrintInvoiceQRModal({
                 4×6 label
               </button>
             </div>
-            <button type="button" onClick={handlePrint} className="qrPrintBtn">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="qrPrintBtn"
+              disabled={loading || totalItemCount === 0}
+            >
               <Printer size={16} />
               Print
             </button>
@@ -127,52 +165,120 @@ export default function PrintInvoiceQRModal({
           </div>
         </div>
 
-        {totalItemCount === 0 ? (
+        {loading ? (
+          <p className="qrEmptyState">Loading labels…</p>
+        ) : error ? (
+          <p className="qrEmptyState">{error}</p>
+        ) : nothingToPrint ? (
           <p className="qrEmptyState">No manifest items to print.</p>
         ) : (
           <>
-          <p className="qrPrintHint">
-            {totalItemCount} label{totalItemCount === 1 ? "" : "s"} — each prints
-            on its own{" "}
-            {labelSize === "thermal" ? "4×6 label" : "sheet (one per page)"}.
-          </p>
-          <div className="qrPrintWrapper">
-            {invoiceGroups.map((group) => (
-              <div key={group.invoiceNumber} className="qrInvoiceGroup">
-                {isBulk && (
-                  <h3 className="qrInvoiceGroupTitle">
-                    Invoice {group.invoiceNumber}
-                  </h3>
-                )}
-                {group.entries.length === 0 ? (
-                  <p className="qrEmptyState">
-                    No manifest items on this invoice.
-                  </p>
-                ) : (
-                  <div className="qrPrintGrid">
-                    {group.entries.map((entry) => (
-                      <div key={entry.pieceId} className="qrPrintCard">
-                        <p className="qrCardInv">INV {group.invoiceNumber}</p>
-                        <p className="qrCardPiece">
-                          {entry.pieceTotal > 1
-                            ? `Piece ${entry.pieceIndex} of ${entry.pieceTotal}`
-                            : "Single piece"}
-                        </p>
-                        <QRCodeCanvas
-                          value={entry.payload}
-                          size={256}
-                          level="M"
-                          includeMargin
-                        />
-                        <p className="qrCardLabel">{entry.item.itemType}</p>
-                        <p className="qrCardBrand">Shipped by Ankrah F&L</p>
+            <p className="qrPrintHint">
+              {totalItemCount} label{totalItemCount === 1 ? "" : "s"} — each
+              prints on its own{" "}
+              {labelSize === "thermal" ? "4×6 label" : "sheet (one per page)"}.
+              Reprints use the saved set, so a replacement sticker matches the
+              original.
+            </p>
+            <div className="qrPrintWrapper">
+              {sets.map((group) => (
+                <div key={group.invoiceNumber} className="qrInvoiceGroup">
+                  {(isBulk || group.generatedAt || canRegenerate) && (
+                    <div className="qrInvoiceGroupHead qrNoPrint">
+                      {isBulk && (
+                        <h3 className="qrInvoiceGroupTitle">
+                          Invoice {group.invoiceNumber}
+                        </h3>
+                      )}
+                      <div className="qrGroupMeta">
+                        {group.generatedAt && (
+                          <span className="qrSavedNote">
+                            {group.regeneratedAt
+                              ? `Regenerated ${formatWhen(group.regeneratedAt)}`
+                              : `Saved ${formatWhen(group.generatedAt)}`}
+                          </span>
+                        )}
+                        {canRegenerate &&
+                          !isBulk &&
+                          group.entries.length > 0 &&
+                          (confirmRegen === group.invoiceNumber ? (
+                            <span className="qrRegenConfirm">
+                              <span className="qrRegenWarn">
+                                Replace saved set with current items? Stickers
+                                already applied won&apos;t match.
+                              </span>
+                              <button
+                                type="button"
+                                className="qrRegenYes"
+                                onClick={() =>
+                                  doRegenerate(group.invoiceNumber)
+                                }
+                                disabled={!!regenerating}
+                              >
+                                {regenerating === group.invoiceNumber
+                                  ? "Replacing…"
+                                  : "Yes, replace"}
+                              </button>
+                              <button
+                                type="button"
+                                className="qrRegenNo"
+                                onClick={() => {
+                                  setConfirmRegen(null);
+                                  setRegenError(null);
+                                }}
+                                disabled={!!regenerating}
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              className="qrRegenBtn"
+                              onClick={() => {
+                                setRegenError(null);
+                                setConfirmRegen(group.invoiceNumber);
+                              }}
+                            >
+                              <RefreshCw size={13} />
+                              Regenerate
+                            </button>
+                          ))}
+                        {regenError && confirmRegen === group.invoiceNumber && (
+                          <span className="qrRegenErr">{regenError}</span>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
+                    </div>
+                  )}
+                  {group.entries.length === 0 ? (
+                    <p className="qrEmptyState">
+                      No manifest items on this invoice.
+                    </p>
+                  ) : (
+                    <div className="qrPrintGrid">
+                      {group.entries.map((entry) => (
+                        <div key={entry.pieceId} className="qrPrintCard">
+                          <p className="qrCardInv">INV {group.invoiceNumber}</p>
+                          <p className="qrCardPiece">
+                            {entry.pieceTotal > 1
+                              ? `Piece ${entry.pieceIndex} of ${entry.pieceTotal}`
+                              : "Single piece"}
+                          </p>
+                          <QRCodeCanvas
+                            value={entry.payload}
+                            size={256}
+                            level="M"
+                            includeMargin
+                          />
+                          <p className="qrCardLabel">{entry.itemType}</p>
+                          <p className="qrCardBrand">Shipped by Ankrah F&L</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </>
         )}
       </div>
@@ -198,6 +304,10 @@ export default function PrintInvoiceQRModal({
             top: 0;
             left: 0;
             width: 100%;
+          }
+          /* On-screen chrome that must never land on a label. */
+          .qrNoPrint {
+            display: none !important;
           }
           /* Each label self-identifies with its invoice number, so the on-screen
              group heading is redundant on paper. */
@@ -260,7 +370,9 @@ export default function PrintInvoiceQRModal({
           display: flex;
           align-items: center;
           justify-content: center;
-          z-index: 1000;
+          /* Above the dashboard modal overlay (z-index 2000) so "Reprint Labels"
+             opened from the invoice details modal sits on top, not behind it. */
+          z-index: 3000;
         }
         .qrModalPanel {
           background: #fff;
@@ -321,6 +433,10 @@ export default function PrintInvoiceQRModal({
           font-size: 0.875rem;
           cursor: pointer;
         }
+        .qrPrintBtn:disabled {
+          opacity: 0.5;
+          cursor: not-allowed;
+        }
         .qrCloseBtn {
           background: none;
           border: none;
@@ -332,13 +448,86 @@ export default function PrintInvoiceQRModal({
           flex-direction: column;
           gap: 1.5rem;
         }
+        .qrInvoiceGroupHead {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          flex-wrap: wrap;
+          margin-bottom: 0.5rem;
+        }
+        .qrGroupMeta {
+          display: flex;
+          align-items: center;
+          gap: 0.5rem;
+          margin-left: auto;
+        }
+        .qrSavedNote {
+          font-size: 0.75rem;
+          color: #6b7280;
+        }
+        .qrRegenBtn {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.25rem;
+          font-size: 0.75rem;
+          color: #b45309;
+          background: #fffbeb;
+          border: 1px solid #fcd34d;
+          border-radius: 6px;
+          padding: 0.25rem 0.5rem;
+          cursor: pointer;
+        }
+        .qrRegenBtn:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        .qrRegenConfirm {
+          display: inline-flex;
+          align-items: center;
+          gap: 0.375rem;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+        }
+        .qrRegenWarn {
+          font-size: 0.7rem;
+          color: #b45309;
+          max-width: 260px;
+        }
+        .qrRegenYes {
+          font-size: 0.72rem;
+          font-weight: 600;
+          color: #fff;
+          background: #b45309;
+          border: none;
+          border-radius: 6px;
+          padding: 0.25rem 0.5rem;
+          cursor: pointer;
+        }
+        .qrRegenYes:disabled {
+          opacity: 0.6;
+          cursor: not-allowed;
+        }
+        .qrRegenNo {
+          font-size: 0.72rem;
+          color: #374151;
+          background: #fff;
+          border: 1px solid #d1d5db;
+          border-radius: 6px;
+          padding: 0.25rem 0.5rem;
+          cursor: pointer;
+        }
+        .qrRegenErr {
+          font-size: 0.7rem;
+          color: #b91c1c;
+          width: 100%;
+          text-align: right;
+        }
         .qrInvoiceGroupTitle {
           font-size: 0.9375rem;
           font-weight: 600;
           color: #111827;
-          margin: 0 0 0.5rem;
+          margin: 0;
           padding-bottom: 0.375rem;
-          border-bottom: 1px solid #e5e7eb;
         }
         .qrPrintGrid {
           display: grid;
