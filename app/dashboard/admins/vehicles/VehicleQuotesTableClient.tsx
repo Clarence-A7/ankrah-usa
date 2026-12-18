@@ -77,6 +77,7 @@ type StatusKey = (typeof STATUS_TABS)[number]["key"];
 interface ReceiveTarget {
   id: string;
   invoiceNumber: string;
+  items: { id: string; itemType: string; quantity: number }[];
 }
 
 interface QRTarget {
@@ -167,7 +168,11 @@ export default function VehicleQuotesTableClient({
   const handleMarkReceived = (row: any) => {
     if (!row.linkedInvoiceId || !row.bookedInvoiceNumber) return;
     setReceiveTargets([
-      { id: row.linkedInvoiceId, invoiceNumber: row.bookedInvoiceNumber },
+      {
+        id: row.linkedInvoiceId,
+        invoiceNumber: row.bookedInvoiceNumber,
+        items: row.linkedInvoiceItems || [],
+      },
     ]);
   };
 

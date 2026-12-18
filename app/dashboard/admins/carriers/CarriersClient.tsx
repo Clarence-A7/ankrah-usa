@@ -310,16 +310,45 @@ function DetailModal({
               )}
             </Section>
 
-            <Section title={`Pickups (${detail.invoices.length})`}>
-              {detail.invoices.map((i) => (
-                <div key={i.id} style={{ display: "flex", justifyContent: "space-between", padding: "0.3rem 0", borderBottom: "1px solid #f1f5f9", fontSize: "0.85rem" }}>
-                  <span>
-                    <strong>{i.invoiceNumber}</strong> · {i.consignerName}
-                    {i.pickupCity ? ` · ${i.pickupCity}` : ""}
-                  </span>
-                  <span style={{ color: "#64748b" }}>{i.status}</span>
+            <Section title="Drop-off & delivery">
+              <KV k="Facility" v={detail.dropoffName || "—"} />
+              {detail.dropoffAddress && <KV k="Address" v={detail.dropoffAddress} />}
+              <KV
+                k="Carrier delivered"
+                v={detail.deliveredAt ? fmt(detail.deliveredAt) : "Not yet (awaiting carrier drop-off)"}
+              />
+              {detail.deliveryLat != null && detail.deliveryLng != null && (
+                <div style={{ fontSize: "0.82rem", marginTop: "0.2rem" }}>
+                  <a href={`https://www.google.com/maps/search/?api=1&query=${detail.deliveryLat},${detail.deliveryLng}`} target="_blank" rel="noreferrer" style={{ color: "#2563eb" }}>
+                    View drop-off location
+                  </a>
                 </div>
-              ))}
+              )}
+              <div style={{ fontSize: "0.78rem", color: "#94a3b8", marginTop: "0.4rem" }}>
+                A delivery is the carrier&apos;s claim. The run completes only when an admin
+                confirms receipt per item (Mark as Received).
+              </div>
+            </Section>
+
+            <Section title={`Pickups (${detail.invoices.length})`}>
+              {detail.invoices.map((i) => {
+                const isReceived = !["Pending Pickup", "Collected", "Booked"].includes(i.status);
+                const short = isReceived && i.receivedUnits < i.orderedUnits;
+                return (
+                  <div key={i.id} style={{ display: "flex", justifyContent: "space-between", padding: "0.3rem 0", borderBottom: "1px solid #f1f5f9", fontSize: "0.85rem" }}>
+                    <span>
+                      <strong>{i.invoiceNumber}</strong> · {i.consignerName}
+                      {i.pickupCity ? ` · ${i.pickupCity}` : ""}
+                      {isReceived && (
+                        <span style={{ color: short ? "#b91c1c" : "#15803d", fontWeight: 700, marginLeft: 6 }}>
+                          · {i.receivedUnits}/{i.orderedUnits} received{short ? " — short" : ""}
+                        </span>
+                      )}
+                    </span>
+                    <span style={{ color: "#64748b" }}>{i.status}</span>
+                  </div>
+                );
+              })}
               {detail.invoices.length === 0 && <div style={{ color: "#94a3b8", fontSize: "0.85rem" }}>No pickups currently linked.</div>}
             </Section>
 

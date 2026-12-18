@@ -11,7 +11,6 @@ import type { FaceVerdict } from "./verify";
 // email on a new hold is sent by the action (kept out of this core so tests
 // never send mail).
 
-const PENDING = "Pending Pickup";
 const COLLECTED = "Collected";
 
 // A fresh arrival selfie gates every collect. The driver gets this many tries
@@ -74,13 +73,11 @@ export async function markCollected(
       createdAt: now,
     },
   });
-  const remaining = await tx.invoice.count({
-    where: { carrierDispatchId: dispatch.id, status: PENDING },
-  });
-  // Complete the run when nothing is left, and clear any hold/override — but
-  // only the one that belongs to THIS invoice, never another pickup's.
+  // Clear any hold/override that belongs to THIS invoice, never another pickup's.
+  // The run is NOT completed here: after the last collect the driver still has to
+  // deliver to the facility (POD), and the run only truly completes when an admin
+  // confirms receipt. Completion is driven off invoice receipts, not this collect.
   const data: Prisma.CarrierDispatchUpdateInput = {};
-  if (remaining === 0) data.status = "completed";
   if (dispatch.heldInvoiceId === invoiceId) {
     data.heldInvoiceId = null;
     data.heldAt = null;

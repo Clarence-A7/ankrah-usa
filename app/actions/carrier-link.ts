@@ -27,16 +27,24 @@ const READY = "Ready For Pickup";
 const PENDING = "Pending Pickup";
 const COLLECTED = "Collected";
 
-type DeadReason = "invalid" | "declined" | "completed" | "expired" | "revoked";
+type DeadReason =
+  | "invalid"
+  | "declined"
+  | "completed"
+  | "expired"
+  | "revoked"
+  | "delivered";
 
 export interface CarrierRunState {
-  step: "otp" | "agreement" | "identity" | "run" | "dead";
+  step: "otp" | "agreement" | "identity" | "run" | "dropoff" | "dead";
   deadReason?: DeadReason;
   driverName?: string;
   carrierCompany?: string | null;
   emailMasked?: string;
   agreement?: { text: string; version: string; amount: number | null };
   summary?: { count: number; areas: string[] };
+  // Set on the "dropoff" step: where the collected run must be delivered.
+  dropoff?: { name: string; address: string };
   pickups?: Array<{
     id: string;
     invoiceNumber: string;
@@ -86,7 +94,7 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
   const dispatch = await resolveDispatchByToken(token);
   if (!dispatch) return { step: "dead", deadReason: "invalid" };
 
-  if (["declined", "completed", "revoked"].includes(dispatch.status)) {
+  if (["declined", "completed", "revoked", "delivered"].includes(dispatch.status)) {
     return { step: "dead", deadReason: dispatch.status as DeadReason };
   }
   if (!isDispatchLive(dispatch)) return { step: "dead", deadReason: "expired" };
@@ -131,6 +139,21 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
     where: { carrierDispatchId: dispatch.id, status: { in: [PENDING, COLLECTED] } },
     include: { items: { select: { itemType: true, quantity: true, isCharge: true } } },
   });
+
+  // All pickups collected (and there was at least one) → the final drop-off step:
+  // deliver the run to the facility and capture a POD. The driver's delivery is a
+  // CLAIM; the run only truly completes when an admin confirms receipt per item.
+  const pendingCount = invoices.filter((i) => i.status === PENDING).length;
+  if (invoices.length > 0 && pendingCount === 0 && !dispatch.deliveredAt) {
+    return {
+      step: "dropoff",
+      ...base,
+      dropoff: {
+        name: dispatch.dropoffName ?? "the Ankrah F&L facility",
+        address: dispatch.dropoffAddress ?? "",
+      },
+    };
+  }
 
   // Shared run ordering: farthest-from-hub first (see app/lib/pickup-run.ts).
   invoices.sort(compareRunFarthestFirst);
@@ -445,5 +468,68 @@ export async function collectCarrierPickup(
   } catch (e) {
     console.error("collectCarrierPickup failed:", e);
     return { ok: false, error: "Couldn't record the collection. Please try again." };
+  }
+}
+
+// ── Deliver to facility (the driver's drop-off CLAIM) ─────────────────────────
+// After every pickup is collected, the driver delivers the run to the dispatch's
+// drop-off facility and captures a POD photo. This records the claim (POD +
+// timestamp + best-effort location) and marks the link "delivered" — it does NOT
+// complete the run or clear the carrier for payment. That happens only when an
+// admin confirms receipt per item (Mark as Received). Location is best-effort and
+// never gates the button.
+export async function confirmCarrierDelivery(
+  token: string,
+  payload: { pod?: string; lat?: number; lng?: number; locationDenied?: boolean },
+): Promise<{ ok: boolean; error?: string }> {
+  const dispatch = await resolveDispatchByToken(token);
+  if (!dispatch) return { ok: false, error: "This link is no longer valid." };
+  if (dispatch.deliveredAt) return { ok: true }; // idempotent — already delivered
+  if (!isDispatchLive(dispatch)) return { ok: false, error: "This link is no longer valid." };
+  if (!(await isVerified(dispatch.id))) return { ok: false, error: "Verify the emailed code first." };
+  if (dispatch.agreementStatus !== "accepted" || !dispatch.licensePhotoUrl) {
+    return { ok: false, error: "Complete identity verification first." };
+  }
+  if (!dataUrlOk(payload.pod)) {
+    return { ok: false, error: "A clear drop-off photo is required." };
+  }
+
+  // Every pickup must be collected before the run can be delivered.
+  const stillPending = await db.invoice.count({
+    where: { carrierDispatchId: dispatch.id, status: PENDING },
+  });
+  if (stillPending > 0) {
+    return { ok: false, error: "Collect every pickup before delivering the run." };
+  }
+
+  const now = new Date();
+  try {
+    await db.$transaction([
+      db.pickupVerification.create({
+        data: {
+          id: crypto.randomUUID(),
+          carrierDispatchId: dispatch.id,
+          kind: "dropoff_pod",
+          photo: payload.pod,
+          lat: cleanCoord(payload.lat),
+          lng: cleanCoord(payload.lng),
+          locationDenied: payload.locationDenied ? true : false,
+          capturedAt: now,
+        },
+      }),
+      db.carrierDispatch.update({
+        where: { id: dispatch.id },
+        data: {
+          status: "delivered",
+          deliveredAt: now,
+          deliveryLat: cleanCoord(payload.lat),
+          deliveryLng: cleanCoord(payload.lng),
+        },
+      }),
+    ]);
+    return { ok: true };
+  } catch (e) {
+    console.error("confirmCarrierDelivery failed:", e);
+    return { ok: false, error: "Couldn't record the delivery. Please try again." };
   }
 }

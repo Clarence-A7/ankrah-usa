@@ -6,6 +6,7 @@ import { db } from "../lib/db";
 import { getSession } from "../lib/session";
 import {
   getCarrierConfig,
+  getDropoffFacilities,
   newLinkToken,
   newOtp,
   sha256Hex,
@@ -58,6 +59,9 @@ const CarrierDetailsSchema = z.object({
   coiPolicyNumber: optStr(80),
   coiExpiry: optStr(40), // YYYY-MM-DD
   agreedAmount: z.number().nonnegative().max(1_000_000).nullable().optional(),
+  // The saved drop-off facility this run must be delivered to (required). Its
+  // name + address are resolved server-side and snapshotted onto the dispatch.
+  facilityId: z.string().trim().min(1, { message: "Select a drop-off facility." }).max(64),
 });
 export type CarrierDetailsInput = z.infer<typeof CarrierDetailsSchema>;
 
@@ -80,6 +84,37 @@ function parseExpiry(v: string | undefined | null): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// Resolve the chosen drop-off facility to its current name + address so the
+// dispatch snapshots real values (and a stale/removed facility id is rejected).
+async function resolveFacility(
+  facilityId: string,
+): Promise<
+  { ok: true; name: string; address: string } | { ok: false; error: string }
+> {
+  const facilities = await getDropoffFacilities();
+  const f = facilities.find((x) => x.id === facilityId && x.active);
+  if (!f) {
+    return {
+      ok: false,
+      error:
+        "Pick an active drop-off facility. You can add facilities in Settings → Contracted Carriers.",
+    };
+  }
+  return { ok: true, name: f.name, address: f.address };
+}
+
+// The active drop-off facilities, for the dispatch modal's picker.
+export async function listActiveDropoffFacilities(): Promise<
+  Array<{ id: string; name: string; address: string }>
+> {
+  const session = await getSession();
+  if (!session?.userId || !ALLOWED_ROLES.includes(session.role)) return [];
+  const facilities = await getDropoffFacilities();
+  return facilities
+    .filter((f) => f.active)
+    .map((f) => ({ id: f.id, name: f.name, address: f.address }));
+}
+
 // Build the CarrierDispatch data block from validated details (minus token/run
 // fields the caller sets). Shared by dispatch + reassign.
 function dispatchDataFromDetails(
@@ -91,11 +126,15 @@ function dispatchDataFromDetails(
     agreementVersion: string;
     otpHash: string;
     otpExpiresAt: Date;
+    dropoffName: string;
+    dropoffAddress: string;
   },
 ) {
   return {
     tokenHash: extra.tokenHash,
     status: "pending_accept",
+    dropoffName: extra.dropoffName,
+    dropoffAddress: extra.dropoffAddress,
     // OTP ships inside the assignment email (one email); valid for the link's
     // whole lifetime, so the driver can open it any time before it expires.
     otpHash: extra.otpHash,
@@ -213,6 +252,9 @@ export async function dispatchContractedCarrier(
     return { success: false, error: dParsed.error.issues[0]?.message ?? "Invalid carrier details." };
   }
 
+  const facility = await resolveFacility(dParsed.data.facilityId);
+  if (!facility.ok) return { success: false, error: facility.error };
+
   const config = await getCarrierConfig();
   const rawToken = newLinkToken();
   const rawOtp = newOtp();
@@ -248,6 +290,8 @@ export async function dispatchContractedCarrier(
           agreementVersion: config.agreementVersion,
           otpHash: sha256Hex(rawOtp),
           otpExpiresAt: expiresAt,
+          dropoffName: facility.name,
+          dropoffAddress: facility.address,
         }),
       });
 
@@ -323,11 +367,15 @@ export async function reassignCarrierDispatch(
 
   // Validate the target up front.
   let detailsParsed: CarrierDetailsInput | null = null;
+  let reassignFacility: { name: string; address: string } | null = null;
   let employee: { id: string; staffId: string | null; name: string; email: string; phone: string | null } | null = null;
   if (target.kind === "carrier") {
     const p = CarrierDetailsSchema.safeParse(target.details);
     if (!p.success) return { success: false, error: p.error.issues[0]?.message ?? "Invalid carrier details." };
     detailsParsed = p.data;
+    const facility = await resolveFacility(p.data.facilityId);
+    if (!facility.ok) return { success: false, error: facility.error };
+    reassignFacility = { name: facility.name, address: facility.address };
   } else {
     const sp = StaffIdSchema.safeParse(target.staffId);
     if (!sp.success) return { success: false, error: "Invalid driver." };
@@ -367,7 +415,7 @@ export async function reassignCarrierDispatch(
 
       let newDispatch: Awaited<ReturnType<typeof tx.carrierDispatch.create>> | null = null;
 
-      if (target.kind === "carrier" && detailsParsed) {
+      if (target.kind === "carrier" && detailsParsed && reassignFacility) {
         newDispatch = await tx.carrierDispatch.create({
           data: dispatchDataFromDetails(detailsParsed, {
             tokenHash: sha256Hex(rawToken),
@@ -376,6 +424,8 @@ export async function reassignCarrierDispatch(
             agreementVersion: config.agreementVersion,
             otpHash: sha256Hex(rawOtp),
             otpExpiresAt: expiresAt,
+            dropoffName: reassignFacility.name,
+            dropoffAddress: reassignFacility.address,
           }),
         });
         await tx.invoice.updateMany({
