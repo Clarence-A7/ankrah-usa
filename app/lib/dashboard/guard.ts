@@ -19,6 +19,8 @@ const ALLOWED_ROLES: readonly DashboardRole[] = [
 export interface AuthorizedSession {
   userId: string;
   role: DashboardRole;
+  // Consolidation zone for a zone-scoped origin_admin (null otherwise).
+  zoneId: string | null;
 }
 
 type GuardResult =
@@ -62,6 +64,10 @@ export async function requireDashboardAccess(): Promise<GuardResult> {
 
   return {
     ok: true,
-    session: { userId: session.userId, role: session.role as DashboardRole },
+    session: {
+      userId: session.userId,
+      role: session.role as DashboardRole,
+      zoneId: session.zoneId ?? null,
+    },
   };
 }

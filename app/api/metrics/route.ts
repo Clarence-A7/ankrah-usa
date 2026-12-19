@@ -22,13 +22,16 @@ export const revalidate = 0;
  * will force you back to this function.
  */
 async function loadMetricsForRole(
-  role: DashboardRole
+  role: DashboardRole,
+  zoneId: string | null,
 ): Promise<SuperAdminMetrics | OriginAdminMetrics | DestinationAdminMetrics> {
   switch (role) {
     case "super_admin":
       return getSuperAdminMetrics();
     case "origin_admin":
-      return getOriginAdminMetrics();
+      // A zone-scoped origin_admin sees only their zone; an unassigned one gets
+      // an impossible zone id so metrics come back empty (never all zones).
+      return getOriginAdminMetrics(zoneId ?? "__no_zone__");
     case "destination_admin":
       return getDestinationAdminMetrics();
     default: {
@@ -43,7 +46,7 @@ export async function GET() {
   if (!auth.ok) return auth.response;
 
   try {
-    const data = await loadMetricsForRole(auth.session.role);
+    const data = await loadMetricsForRole(auth.session.role, auth.session.zoneId);
 
     return NextResponse.json(
       { data },

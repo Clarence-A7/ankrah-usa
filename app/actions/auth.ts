@@ -10,6 +10,10 @@ interface UserSession {
   staffId: string | null;
   name: string;
   avatarUrl: string | null;
+  // Consolidation zone this user is scoped to (origin_admin only; null otherwise).
+  // Read fresh from the DB below so a just-assigned zone takes effect without
+  // requiring the admin to sign out and back in.
+  zoneId: string | null;
 }
 
 export async function getCurrentUserSession(): Promise<UserSession | null> {
@@ -23,7 +27,7 @@ export async function getCurrentUserSession(): Promise<UserSession | null> {
   // rather than a stale or derived value.
   const dbUser = await db.user.findUnique({
     where: { id: session.userId },
-    select: { name: true, avatarUrl: true },
+    select: { name: true, avatarUrl: true, zoneId: true },
   });
 
   // The account could have been deleted after this JWT was issued but
@@ -38,6 +42,7 @@ export async function getCurrentUserSession(): Promise<UserSession | null> {
     staffId: session.staffId,
     name: dbUser.name,
     avatarUrl: dbUser.avatarUrl,
+    zoneId: dbUser.zoneId,
   };
 }
 
