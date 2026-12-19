@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "../../../lib/db";
 import { getSession } from "../../../lib/session"; // adjust to your session utils path
+import { assertInvoiceZoneAccess } from "../../../lib/zone-scope";
 
 const BodySchema = z.object({
   containerNumber: z
@@ -114,6 +115,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: `Invoice ${invoiceNumber} not found.` },
         { status: 404 },
+      );
+    }
+
+    // Zone scope: a zone-scoped origin_admin may only load their own zone's
+    // invoices into a container (super_admin loads any zone).
+    const zoneCheck = await assertInvoiceZoneAccess([invoice.id]);
+    if (!zoneCheck.ok) {
+      return NextResponse.json(
+        { error: `Invoice ${invoiceNumber} is outside your zone.` },
+        { status: 403 },
       );
     }
 

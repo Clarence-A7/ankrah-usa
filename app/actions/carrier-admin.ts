@@ -2,6 +2,7 @@
 
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
+import { zoneInvoiceWhere, getZoneViewScope, assertInvoiceZoneAccess } from "../lib/zone-scope";
 
 const ALLOWED_ROLES = ["origin_admin", "super_admin"];
 
@@ -29,20 +30,32 @@ export interface CarrierDispatchRow {
 }
 
 export async function listCarrierDispatches(q?: string): Promise<CarrierDispatchRow[]> {
-  if (!(await requireAdmin()).ok) return [];
+  const session = await getSession();
+  if (!session?.userId || !ALLOWED_ROLES.includes(session.role)) return [];
   const term = (q ?? "").trim();
+
+  // Zone scope: a zone-scoped origin_admin only sees dispatches with at least
+  // one invoice in their zone; super_admin sees all, or the one zone picked in
+  // the "Viewing" switcher.
+  const scope = zoneInvoiceWhere(await getZoneViewScope());
+  const and: Record<string, unknown>[] = [];
+  if (term) {
+    and.push({
+      OR: [
+        { driverName: { contains: term } },
+        { driverPhone: { contains: term } },
+        { driverEmail: { contains: term } },
+        { carrierCompany: { contains: term } },
+        { plate: { contains: term } },
+      ],
+    });
+  }
+  if (scope.zoneId) {
+    and.push({ invoices: { some: { zoneId: scope.zoneId } } });
+  }
+
   const rows = await db.carrierDispatch.findMany({
-    where: term
-      ? {
-          OR: [
-            { driverName: { contains: term } },
-            { driverPhone: { contains: term } },
-            { driverEmail: { contains: term } },
-            { carrierCompany: { contains: term } },
-            { plate: { contains: term } },
-          ],
-        }
-      : undefined,
+    where: and.length ? { AND: and } : undefined,
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { invoices: true } } },
     take: 200,
@@ -148,6 +161,12 @@ export async function getCarrierDispatchDetail(id: string): Promise<CarrierDispa
     },
   });
   if (!d) return null;
+
+  // Zone scope: a zone-scoped origin_admin may only open a dispatch whose
+  // invoices are in their zone (super_admin passes).
+  const zoneCheck = await assertInvoiceZoneAccess(d.invoices.map((i) => i.id));
+  if (!zoneCheck.ok) return null;
+
   return {
     id: d.id,
     status: d.status,
@@ -226,9 +245,11 @@ export async function approveCarrierHold(
   }
   const d = await db.carrierDispatch.findUnique({
     where: { id: dispatchId },
-    select: { id: true, heldInvoiceId: true },
+    select: { id: true, heldInvoiceId: true, invoices: { select: { id: true } } },
   });
   if (!d) return { ok: false, error: "Dispatch not found." };
+  const zoneCheck = await assertInvoiceZoneAccess(d.invoices.map((i) => i.id));
+  if (!zoneCheck.ok) return { ok: false, error: zoneCheck.error };
   if (!d.heldInvoiceId) return { ok: false, error: "There is no pickup awaiting approval." };
   await db.carrierDispatch.update({
     where: { id: d.id },
@@ -252,9 +273,11 @@ export async function dismissCarrierHold(
   }
   const d = await db.carrierDispatch.findUnique({
     where: { id: dispatchId },
-    select: { id: true },
+    select: { id: true, invoices: { select: { id: true } } },
   });
   if (!d) return { ok: false, error: "Dispatch not found." };
+  const zoneCheck = await assertInvoiceZoneAccess(d.invoices.map((i) => i.id));
+  if (!zoneCheck.ok) return { ok: false, error: zoneCheck.error };
   await db.carrierDispatch.update({
     where: { id: d.id },
     data: { heldInvoiceId: null, heldAt: null },

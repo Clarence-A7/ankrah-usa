@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
+import { zoneInvoiceWhere, getZoneViewScope, assertInvoiceZoneAccess } from "../lib/zone-scope";
 
 const COMPLIANCE_ROLES = ["origin_admin", "super_admin"];
 // ID checks are recorded at pickup/intake, so pickup drivers may attest too.
@@ -44,7 +45,10 @@ export async function listFlaggedShipments(): Promise<FlaggedShipment[]> {
   if (!session?.userId || !COMPLIANCE_ROLES.includes(session.role)) return [];
 
   const rows = await db.invoice.findMany({
-    where: { screeningStatus: { in: ["pending", "review"] } },
+    where: {
+      screeningStatus: { in: ["pending", "review"] },
+      ...zoneInvoiceWhere(await getZoneViewScope()),
+    },
     select: {
       invoiceNumber: true,
       consignerName: true,
@@ -123,6 +127,10 @@ export async function reviewScreening(
     });
     if (!invoice) return { success: false, error: "Shipment not found." };
 
+    // Zone scope: a zone-scoped origin_admin may only review their own zone.
+    const zoneCheck = await assertInvoiceZoneAccess([invoice.id]);
+    if (!zoneCheck.ok) return { success: false, error: zoneCheck.error };
+
     const now = new Date();
     await db.$transaction(async (tx) => {
       await tx.invoice.update({
@@ -177,6 +185,11 @@ export async function verifyIdCheck(
       return { success: false, error: "This shipment does not require an ID check." };
     }
 
+    // Zone scope: a zone-scoped origin_admin may only attest their own zone's
+    // shipments (o_driver / super_admin pass).
+    const zoneCheck = await assertInvoiceZoneAccess([invoice.id]);
+    if (!zoneCheck.ok) return { success: false, error: zoneCheck.error };
+
     const now = new Date();
     await db.$transaction(async (tx) => {
       await tx.invoice.update({
@@ -223,7 +236,10 @@ export async function listPendingIdChecks(): Promise<PendingIdCheck[]> {
   if (!session?.userId || !ID_CHECK_ROLES.includes(session.role)) return [];
 
   const rows = await db.invoice.findMany({
-    where: { idCheckStatus: "required" },
+    where: {
+      idCheckStatus: "required",
+      ...zoneInvoiceWhere(await getZoneViewScope()),
+    },
     select: {
       invoiceNumber: true,
       consignerName: true,

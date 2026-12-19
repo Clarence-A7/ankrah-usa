@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "../../../lib/db";
 import { getCurrentUserSession } from "@/app/actions/auth";
+import { assertInvoiceZoneAccess } from "../../../lib/zone-scope";
 
 // Only origin admins may advance a shipment past collection — drivers hand
 // off physical custody, but confirming arrival at the warehouse is an
@@ -76,6 +77,13 @@ export async function PATCH(request: NextRequest) {
   }
 
   const ids = targets.map((t) => t.id);
+
+  // Zone scope: a zone-scoped origin_admin may only mark their own zone's
+  // shipments received (super_admin may mark any).
+  const zoneCheck = await assertInvoiceZoneAccess(ids, "id");
+  if (!zoneCheck.ok) {
+    return NextResponse.json({ error: zoneCheck.error }, { status: 403 });
+  }
 
   try {
     const updatedCount = await db.$transaction(async (tx) => {

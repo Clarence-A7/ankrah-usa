@@ -51,6 +51,7 @@ export interface UpdatedStaffResult {
   phone: string | null;
   address: string | null;
   avatarUrl: string | null;
+  zoneId: string | null;
   createdAt: string;
 }
 
@@ -91,6 +92,32 @@ async function generateUniqueStaffId(role: string): Promise<string> {
   }
 
   return finalStaffId;
+}
+
+// Origin-side staff (admins AND drivers) can be onboarded into a zone; other
+// roles (destination staff, super_admin) are never zone-scoped.
+const ZONE_ASSIGNABLE_ROLES: readonly UserRoleValue[] = ["origin_admin", "o_driver"];
+
+/**
+ * Resolve the zone to store on a staff account. Zones apply to all origin staff
+ * (origin_admin + o_driver), and only a super_admin may assign them. Returns:
+ *   - undefined → leave zoneId untouched (caller omits it from the update)
+ *   - null      → clear the zone (non-origin role, or super_admin chose "none")
+ *   - string    → a validated, existing zone id
+ */
+async function resolveZoneAssignment(
+  sessionRole: string,
+  role: string,
+  rawZoneId: string | null,
+): Promise<string | null | undefined> {
+  // Only a super_admin manages zone assignment; other admins never change it.
+  if (sessionRole !== "super_admin") return undefined;
+  // Zones only scope origin staff — any other role is cleared.
+  if (!ZONE_ASSIGNABLE_ROLES.includes(role as UserRoleValue)) return null;
+  const id = (rawZoneId ?? "").trim();
+  if (!id) return null;
+  const zone = await db.zones.findUnique({ where: { id }, select: { id: true } });
+  return zone ? zone.id : null;
 }
 
 /* ------------------------------- createUser ------------------------------ */
@@ -174,6 +201,13 @@ export async function createUser(prevState: any, formData: FormData) {
     const generatedStaffId = await generateUniqueStaffId(role);
     const hashedPassword = await bcrypt.hash(password, 10);
 
+    // Zone assignment (super_admin only; origin_admin only). undefined → no zone.
+    const zoneId = await resolveZoneAssignment(
+      session.role,
+      role,
+      formData.get("zoneId") as string | null,
+    );
+
     await db.user.create({
       data: {
         name: name.trim(),
@@ -182,6 +216,7 @@ export async function createUser(prevState: any, formData: FormData) {
         role: role as UserRoleValue,
         staffId: generatedStaffId,
         avatarUrl: avatarUrl || null,
+        zoneId: zoneId ?? null,
       },
     });
 
@@ -293,6 +328,17 @@ export async function updateUser(prevState: any, formData: FormData) {
       address: address.trim() || null,
     };
 
+    // Zone assignment (super_admin only). undefined → leave as-is; non-origin
+    // roles are cleared to null by resolveZoneAssignment.
+    const zoneId = await resolveZoneAssignment(
+      session.role,
+      role,
+      formData.get("zoneId") as string | null,
+    );
+    if (zoneId !== undefined) {
+      data.zoneId = zoneId;
+    }
+
     if (password) {
       data.password = await bcrypt.hash(password, 10);
     }
@@ -319,6 +365,7 @@ export async function updateUser(prevState: any, formData: FormData) {
       phone: updated.phone,
       address: updated.address,
       avatarUrl: updated.avatarUrl,
+      zoneId: updated.zoneId ?? null,
       createdAt: updated.createdAt.toISOString(),
     };
 

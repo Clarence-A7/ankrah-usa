@@ -9,6 +9,7 @@ import styles from "../../styles/dashboard.module.css";
 import { StaffDetailsModal } from "../../../components/StaffDetailsModal";
 import { EmailComposer, type GroupOption } from "@/app/components/EmailComposer";
 import { emailStaff, type UpdatedStaffResult } from "./actions";
+import type { AssignableZone } from "@/app/actions/zones";
 import { useAutoRefresh } from "@/app/lib/hooks/useAutoRefresh";
 
 export interface StaffMember {
@@ -20,6 +21,7 @@ export interface StaffMember {
   phone: string | null;
   address: string | null;
   avatarUrl: string | null;
+  zoneId: string | null;
   createdAt: string;
 }
 
@@ -45,9 +47,11 @@ const ROLE_COLORS: Record<
 export default function StaffClient({
   initialStaff,
   viewerRole,
+  zones = [],
 }: {
   initialStaff: StaffMember[];
   viewerRole: string;
+  zones?: AssignableZone[];
 }) {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -280,6 +284,7 @@ export default function StaffClient({
         isOpen={selectedStaff !== null}
         staff={selectedStaff}
         viewerRole={viewerRole}
+        zones={zones}
         onClose={() => setSelectedStaff(null)}
         onUpdated={(updated: UpdatedStaffResult) => {
           // Immediate feedback in the modal itself; the table underneath

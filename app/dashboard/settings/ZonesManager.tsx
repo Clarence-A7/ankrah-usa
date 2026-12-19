@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { MapPin, Plus, Trash2, X } from "lucide-react";
-import { getZones, saveZone, deleteZone, type ZoneDTO } from "@/app/actions/zones";
+import { getZones, saveZone, deleteZone, geocodeAddress, type ZoneDTO } from "@/app/actions/zones";
 
 const US_STATES: Record<string, string> = {
   AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California",
@@ -136,11 +136,45 @@ function ZoneCard({
 }) {
   const isNew = !zone;
   const [name, setName] = useState(zone?.name ?? "");
+  const [number, setNumber] = useState<string>(zone?.number != null ? String(zone.number) : "");
   const [states, setStates] = useState<string[]>(zone?.states ?? []);
   const [isActive, setIsActive] = useState(zone?.isActive ?? false);
+  const [facilityName, setFacilityName] = useState(zone?.facilityName ?? "");
+  const [facilityAddress, setFacilityAddress] = useState(zone?.facilityAddress ?? "");
+  const [facilityLat, setFacilityLat] = useState<string>(
+    zone?.facilityLat != null ? String(zone.facilityLat) : "",
+  );
+  const [facilityLng, setFacilityLng] = useState<string>(
+    zone?.facilityLng != null ? String(zone.facilityLng) : "",
+  );
   const [freeMiles, setFreeMiles] = useState<string>(zone ? String(zone.freeMiles) : "20");
   const [perMile, setPerMile] = useState<string>(zone ? String(zone.perMile) : "2");
   const [busy, setBusy] = useState(false);
+  const [geoBusy, setGeoBusy] = useState(false);
+  const [geoNote, setGeoNote] = useState<string | null>(null);
+
+  // Geocode the facility address into the lat/lng fields. On address blur it
+  // only fills BLANK coordinates (never clobbers values the admin typed); the
+  // "Fetch from address" button forces a refresh after the address changes.
+  const geocodeFacility = async (force: boolean) => {
+    const addr = facilityAddress.trim();
+    if (addr === "" || geoBusy) return;
+    if (!force && (facilityLat.trim() !== "" || facilityLng.trim() !== "")) return;
+    setGeoBusy(true);
+    setGeoNote(null);
+    try {
+      const geo = await geocodeAddress(addr);
+      if (geo) {
+        setFacilityLat(String(geo.lat));
+        setFacilityLng(String(geo.lng));
+        setGeoNote(geo.label ? `Located: ${geo.label}` : "Coordinates filled from the address.");
+      } else {
+        setGeoNote("Couldn't look up coordinates — they'll be geocoded when you save, or enter them manually.");
+      }
+    } finally {
+      setGeoBusy(false);
+    }
+  };
 
   const available = Object.keys(US_STATES)
     .filter((c) => !states.includes(c))
@@ -152,12 +186,30 @@ function ZoneCard({
   const removeState = (code: string) => setStates(states.filter((s) => s !== code));
 
   const save = async () => {
+    const parsedNumber = parseInt(number, 10);
+    if (!Number.isInteger(parsedNumber) || parsedNumber < 1) {
+      onError("Enter a zone number (1 or higher) — it's the invoice prefix (e.g. 1 → 1A35463).");
+      return;
+    }
+    const latTrim = facilityLat.trim();
+    const lngTrim = facilityLng.trim();
+    // An active zone must have a facility — it's the surcharge origin, so there's
+    // no fallback to a global hub. Address or coordinates satisfies it.
+    if (isActive && facilityAddress.trim() === "" && !(latTrim !== "" && lngTrim !== "")) {
+      onError("An active zone needs a consolidation facility — add its address (coordinates fill in automatically). It's the pickup surcharge origin.");
+      return;
+    }
     setBusy(true);
     const res = await saveZone({
       id: zone?.id,
       name: name.trim(),
+      number: parsedNumber,
       states,
       isActive,
+      facilityName: facilityName.trim(),
+      facilityAddress: facilityAddress.trim(),
+      facilityLat: latTrim === "" ? null : parseFloat(latTrim),
+      facilityLng: lngTrim === "" ? null : parseFloat(lngTrim),
       freeMiles: parseFloat(freeMiles) || 0,
       perMile: parseFloat(perMile) || 0,
     });
@@ -190,6 +242,28 @@ function ZoneCard({
     >
       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", flexWrap: "wrap" }}>
         <MapPin size={18} color={isActive ? "#15803d" : "#94a3b8"} />
+        <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+          <span style={{ fontSize: "0.68rem", fontWeight: 600, color: "#475569" }}>Zone #</span>
+          <input
+            type="number"
+            min="1"
+            step="1"
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            placeholder="1"
+            title="Zone number — used as the invoice-number prefix (e.g. 1 → 1A35463)"
+            style={{
+              width: 64,
+              padding: "0.5rem 0.5rem",
+              border: "1px solid #cbd5e1",
+              borderRadius: 8,
+              fontSize: "0.95rem",
+              fontWeight: 700,
+              color: "#2e63af",
+              textAlign: "center",
+            }}
+          />
+        </label>
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
@@ -203,13 +277,19 @@ function ZoneCard({
             fontSize: "0.95rem",
             fontWeight: 600,
             color: "#0f172a",
+            alignSelf: "flex-end",
           }}
         />
-        <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.9rem", color: "#334155", cursor: "pointer" }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem", fontSize: "0.9rem", color: "#334155", cursor: "pointer", alignSelf: "flex-end" }}>
           <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
           Active
         </label>
       </div>
+
+      <p style={{ margin: "0.4rem 0 0 1.9rem", fontSize: "0.78rem", color: "#94a3b8" }}>
+        New invoices from this zone are numbered{" "}
+        <strong style={{ color: "#2e63af" }}>{(number || "#") + "A#####"}</strong> (zone number + “A” + 5 digits).
+      </p>
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", margin: "0.85rem 0" }}>
         {states.length === 0 && (
@@ -242,6 +322,93 @@ function ZoneCard({
           </span>
         ))}
       </div>
+
+      {/* Consolidation facility — the zone's hub. Coordinates (optional) become
+          the pickup distance-surcharge origin for this zone. */}
+      <div style={{ paddingTop: "0.6rem", borderTop: "1px dashed #e2e8f0", margin: "0 0 0.9rem" }}>
+        <span style={{ fontSize: "0.78rem", fontWeight: 700, color: "#334155" }}>
+          Consolidation facility{" "}
+          <span style={{ fontWeight: 500, color: "#94a3b8" }}>(required for active zones — the surcharge origin)</span>
+        </span>
+        <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.5rem" }}>
+          <input
+            value={facilityName}
+            onChange={(e) => setFacilityName(e.target.value)}
+            placeholder="Facility name (e.g. Newark Hub)"
+            maxLength={160}
+            style={{ flex: "1 1 180px", padding: "0.45rem 0.6rem", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: "0.88rem" }}
+          />
+          <input
+            value={facilityAddress}
+            onChange={(e) => setFacilityAddress(e.target.value)}
+            onBlur={() => void geocodeFacility(false)}
+            placeholder="Street, City, ST ZIP"
+            maxLength={512}
+            title="Coordinates are looked up automatically when you leave this field"
+            style={{ flex: "2 1 260px", padding: "0.45rem 0.6rem", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: "0.88rem" }}
+          />
+        </div>
+        <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginTop: "0.5rem", alignItems: "flex-end" }}>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Latitude (optional)</span>
+            <input
+              value={facilityLat}
+              onChange={(e) => setFacilityLat(e.target.value)}
+              placeholder="40.7357"
+              inputMode="decimal"
+              style={{ width: 130, padding: "0.4rem 0.55rem", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: "0.85rem" }}
+            />
+          </label>
+          <label style={{ display: "flex", flexDirection: "column", gap: "0.2rem" }}>
+            <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Longitude (optional)</span>
+            <input
+              value={facilityLng}
+              onChange={(e) => setFacilityLng(e.target.value)}
+              placeholder="-74.1724"
+              inputMode="decimal"
+              style={{ width: 130, padding: "0.4rem 0.55rem", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: "0.85rem" }}
+            />
+          </label>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.25rem", flex: "1 1 180px" }}>
+            <button
+              type="button"
+              onClick={() => void geocodeFacility(true)}
+              disabled={geoBusy || facilityAddress.trim() === ""}
+              style={{
+                alignSelf: "flex-start",
+                padding: "0.3rem 0.6rem",
+                borderRadius: 7,
+                border: "1px solid #cbd5e1",
+                background: "#fff",
+                color: "#2563eb",
+                fontSize: "0.76rem",
+                fontWeight: 600,
+                cursor: geoBusy || facilityAddress.trim() === "" ? "default" : "pointer",
+                opacity: geoBusy || facilityAddress.trim() === "" ? 0.6 : 1,
+              }}
+            >
+              {geoBusy ? "Looking up…" : "↻ Fetch from address"}
+            </button>
+            <p style={{ margin: 0, color: geoNote ? "#475569" : "#94a3b8", fontSize: "0.76rem", lineHeight: 1.4 }}>
+              {geoNote ??
+                "Coordinates are the pickup surcharge origin — filled automatically from the address. Leave blank to use the global hub."}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {!isNew && (
+        <div style={{ margin: "0 0 0.9rem", fontSize: "0.82rem", color: "#475569" }}>
+          <span style={{ fontWeight: 700 }}>Zone staff:</span>{" "}
+          {zone && zone.admins.length > 0 ? (
+            zone.admins
+              .map((a) => `${a.name} (${a.role === "o_driver" ? "driver" : "admin"})`)
+              .join(", ")
+          ) : (
+            <span style={{ color: "#94a3b8" }}>none assigned — assign origin staff on the Staff page.</span>
+          )}
+        </div>
+      )}
 
       <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap", alignItems: "flex-end", margin: "0 0 0.9rem", paddingTop: "0.6rem", borderTop: "1px dashed #e2e8f0" }}>
         <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>

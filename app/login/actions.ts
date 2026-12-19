@@ -68,7 +68,7 @@ export async function authenticateUser(prevState: any, formData: FormData) {
     // fumbled a few times isn't left throttled.
     resetRateLimit(emailKey);
 
-    await createSession(user.id, user.email, user.role, user.staffId);
+    await createSession(user.id, user.email, user.role, user.staffId, user.zoneId);
 
     return {
       success: true,

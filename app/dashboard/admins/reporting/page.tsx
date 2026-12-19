@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/app/lib/session";
 import { db } from "@/app/lib/db";
+import { getZoneViewScope, zoneInvoiceWhere, zoneViaInvoiceWhere } from "@/app/lib/zone-scope";
 import ReportingClient from "./ReportingClient";
 
 function defaultRange() {
@@ -29,9 +30,19 @@ export default async function ReportingPage({
     redirect("/login");
   }
 
-  if (session.role !== "super_admin") {
+  if (session.role !== "super_admin" && session.role !== "origin_admin") {
     redirect("/unauthorized");
   }
+
+  // Zone scope: a zone-scoped origin_admin only sees their own zone's figures;
+  // a super_admin sees all, or the one zone picked in the "Viewing" switcher.
+  const scope = await getZoneViewScope();
+  const invoiceZone = zoneInvoiceWhere(scope); // { zoneId } | {}
+  const statusHistoryZone = zoneViaInvoiceWhere(scope); // { invoice: { zoneId } } | {}
+  // A container belongs to a zone when it holds ≥1 invoice from that zone.
+  const containerZone = invoiceZone.zoneId
+    ? { invoices: { some: { zoneId: invoiceZone.zoneId } } }
+    : {};
 
   const params = await searchParams;
   const defaults = defaultRange();
@@ -50,7 +61,7 @@ export default async function ReportingPage({
   ] = await Promise.all([
     db.invoice.aggregate({
       _sum: { amountPaid: true, amountDue: true },
-      where: { createdAt: { gte: fromDate, lte: toDate } },
+      where: { createdAt: { gte: fromDate, lte: toDate }, ...invoiceZone },
     }),
     // StatusHistory, not the invoice's current status — an invoice
     // delivered inside this range should count even if something else
@@ -59,22 +70,23 @@ export default async function ReportingPage({
       where: {
         status: "Delivered",
         createdAt: { gte: fromDate, lte: toDate },
+        ...statusHistoryZone,
       },
     }),
     db.container.count({
-      where: { createdAt: { gte: fromDate, lte: toDate } },
+      where: { createdAt: { gte: fromDate, lte: toDate }, ...containerZone },
     }),
     db.invoice.groupBy({
       by: ["destinationCity"],
       _count: { _all: true },
-      where: { createdAt: { gte: fromDate, lte: toDate } },
+      where: { createdAt: { gte: fromDate, lte: toDate }, ...invoiceZone },
       orderBy: { _count: { destinationCity: "desc" } },
       take: 8,
     }),
     db.invoice.groupBy({
       by: ["status"],
       _count: { _all: true },
-      where: { createdAt: { gte: fromDate, lte: toDate } },
+      where: { createdAt: { gte: fromDate, lte: toDate }, ...invoiceZone },
     }),
   ]);
 

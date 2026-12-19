@@ -7,6 +7,7 @@ import {
   type UpdatedStaffResult,
 } from "@/app/dashboard/admins/users/actions";
 import { resizeImageToDataUrl } from "@/app/lib/image";
+import type { AssignableZone } from "@/app/actions/zones";
 import styles from "./styles/StaffDetailsModal.module.css";
 
 export interface StaffDetailsData {
@@ -18,6 +19,7 @@ export interface StaffDetailsData {
   phone: string | null;
   address: string | null;
   avatarUrl: string | null;
+  zoneId: string | null;
   createdAt: string;
 }
 
@@ -47,6 +49,8 @@ interface StaffDetailsModalProps {
    *  to touch client-side. The server action re-checks all of this
    *  independently; this only controls what the UI offers. */
   viewerRole: string;
+  /** Active zones for the origin-admin assignment dropdown (super_admin only). */
+  zones?: AssignableZone[];
   onClose: () => void;
   onUpdated: (updated: UpdatedStaffResult) => void;
 }
@@ -57,6 +61,7 @@ export function StaffDetailsModal({
   isOpen,
   staff,
   viewerRole,
+  zones = [],
   onClose,
   onUpdated,
 }: StaffDetailsModalProps) {
@@ -67,6 +72,7 @@ export function StaffDetailsModal({
   const [formRole, setFormRole] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formAddress, setFormAddress] = useState("");
+  const [formZoneId, setFormZoneId] = useState("");
   const [formPassword, setFormPassword] = useState("");
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(null); // a newly-selected replacement photo
   const [avatarRemoved, setAvatarRemoved] = useState(false);
@@ -121,6 +127,7 @@ export function StaffDetailsModal({
     setFormRole(staff.role);
     setFormPhone(staff.phone || "");
     setFormAddress(staff.address || "");
+    setFormZoneId(staff.zoneId || "");
     setFormPassword("");
     setAvatarDataUrl(null);
     setAvatarRemoved(false);
@@ -171,6 +178,12 @@ export function StaffDetailsModal({
       fd.append("role", formRole);
       fd.append("phone", formPhone);
       fd.append("address", formAddress);
+      // Zone assignment applies to origin staff (admins + drivers); the server
+      // clears it for any other role and ignores it entirely unless the viewer
+      // is super_admin.
+      if (formRole === "origin_admin" || formRole === "o_driver") {
+        fd.append("zoneId", formZoneId);
+      }
       if (formPassword) fd.append("password", formPassword);
       if (avatarDataUrl) fd.append("avatarUrl", avatarDataUrl);
       if (avatarRemoved) fd.append("removeAvatar", "true");
@@ -275,6 +288,20 @@ export function StaffDetailsModal({
                 <dt>Address</dt>
                 <dd>{staff.address || "—"}</dd>
               </div>
+              {(staff.role === "origin_admin" || staff.role === "o_driver") && (
+                <div className={styles.field}>
+                  <dt>Zone</dt>
+                  <dd>
+                    {staff.zoneId
+                      ? (() => {
+                          const z = zones.find((zz) => zz.id === staff.zoneId);
+                          if (!z) return "Assigned";
+                          return z.number != null ? `Zone ${z.number} — ${z.name}` : z.name;
+                        })()
+                      : "All zones / unassigned"}
+                  </dd>
+                </div>
+              )}
               <div className={styles.field}>
                 <dt>Joined</dt>
                 <dd>{joined}</dd>
@@ -393,6 +420,30 @@ export function StaffDetailsModal({
                     Only a super admin can grant the super admin role.
                   </p>
                 )}
+              </div>
+            )}
+
+            {canAssignSuperAdmin && (formRole === "origin_admin" || formRole === "o_driver") && zones.length > 0 && (
+              <div className={styles.formGroup}>
+                <label className={styles.inputLabel}>Consolidation Zone</label>
+                <select
+                  value={formZoneId}
+                  onChange={(e) => setFormZoneId(e.target.value)}
+                  className={styles.selectControl}
+                  disabled={isSaving}
+                >
+                  <option value="">— No zone (sees nothing until assigned) —</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.number != null ? `Zone ${z.number} — ` : ""}
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+                <p className={styles.fieldHint}>
+                  The branch this origin staff member belongs to. Admins see only
+                  this zone&apos;s pickups and invoices.
+                </p>
               </div>
             )}
 

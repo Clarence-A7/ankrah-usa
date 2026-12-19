@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@prisma/client";
 import { db } from "@/app/lib/db";
 import { INVOICE_STATUSES, type InvoiceStatus } from "@/app/lib/statuses";
 
@@ -98,24 +99,29 @@ async function revenueTrend(): Promise<Trend> {
   };
 }
 
-async function statusTransitionTrend(status: string): Promise<Trend> {
+// `zoneId` scopes the count to one consolidation zone by joining the owning
+// invoice (statushistory has no zone of its own). Null/undefined = all zones.
+async function statusTransitionTrend(status: string, zoneId?: string | null): Promise<Trend> {
   const twoWeeksAgo = daysAgo(14);
   const oneWeekAgo = daysAgo(7);
 
+  const zoneJoin = zoneId ? Prisma.sql`JOIN invoices i ON i.id = sh.invoiceId` : Prisma.empty;
+  const zoneCond = zoneId ? Prisma.sql`AND i.zoneId = ${zoneId}` : Prisma.empty;
+
   const [seriesRows, deltaRows] = await Promise.all([
     db.$queryRaw<{ day: Date; total: unknown }[]>`
-      SELECT DATE(createdAt) AS day, COUNT(*) AS total
-      FROM statushistory
-      WHERE status = ${status} AND createdAt >= ${twoWeeksAgo}
-      GROUP BY DATE(createdAt)
+      SELECT DATE(sh.createdAt) AS day, COUNT(*) AS total
+      FROM statushistory sh ${zoneJoin}
+      WHERE sh.status = ${status} AND sh.createdAt >= ${twoWeeksAgo} ${zoneCond}
+      GROUP BY DATE(sh.createdAt)
       ORDER BY day ASC
     `,
     db.$queryRaw<{ thisWeek: unknown; lastWeek: unknown }[]>`
       SELECT
-        SUM(CASE WHEN createdAt >= ${oneWeekAgo} THEN 1 ELSE 0 END) AS thisWeek,
-        SUM(CASE WHEN createdAt >= ${twoWeeksAgo} AND createdAt < ${oneWeekAgo} THEN 1 ELSE 0 END) AS lastWeek
-      FROM statushistory
-      WHERE status = ${status} AND createdAt >= ${twoWeeksAgo}
+        SUM(CASE WHEN sh.createdAt >= ${oneWeekAgo} THEN 1 ELSE 0 END) AS thisWeek,
+        SUM(CASE WHEN sh.createdAt >= ${twoWeeksAgo} AND sh.createdAt < ${oneWeekAgo} THEN 1 ELSE 0 END) AS lastWeek
+      FROM statushistory sh ${zoneJoin}
+      WHERE sh.status = ${status} AND sh.createdAt >= ${twoWeeksAgo} ${zoneCond}
     `,
   ]);
 
@@ -127,11 +133,17 @@ async function statusTransitionTrend(status: string): Promise<Trend> {
   };
 }
 
-async function countStatusTransitionsSince(status: string, since: Date): Promise<number> {
+async function countStatusTransitionsSince(
+  status: string,
+  since: Date,
+  zoneId?: string | null,
+): Promise<number> {
+  const zoneJoin = zoneId ? Prisma.sql`JOIN invoices i ON i.id = sh.invoiceId` : Prisma.empty;
+  const zoneCond = zoneId ? Prisma.sql`AND i.zoneId = ${zoneId}` : Prisma.empty;
   const rows = await db.$queryRaw<{ total: unknown }[]>`
     SELECT COUNT(*) AS total
-    FROM statushistory
-    WHERE status = ${status} AND createdAt >= ${since}
+    FROM statushistory sh ${zoneJoin}
+    WHERE sh.status = ${status} AND sh.createdAt >= ${since} ${zoneCond}
   `;
   return toNumber(rows[0]?.total);
 }
@@ -369,8 +381,17 @@ export async function getSuperAdminMetrics(): Promise<SuperAdminMetrics> {
   };
 }
 
-export async function getOriginAdminMetrics(): Promise<OriginAdminMetrics> {
+// `zoneId` scopes every metric to one consolidation zone (a zone-scoped
+// origin_admin). Null/undefined = all zones (unscoped — e.g. an origin_admin
+// with no zone will be passed the impossible id so counts come back empty).
+export async function getOriginAdminMetrics(
+  zoneId?: string | null,
+): Promise<OriginAdminMetrics> {
   const todayStart = startOfToday();
+
+  // Invoice-level zone filter, and a container filter via its invoices.
+  const invoiceZone = zoneId ? { zoneId } : {};
+  const containerZone = zoneId ? { invoices: { some: { zoneId } } } : {};
 
   const [
     pendingPickup,
@@ -382,16 +403,17 @@ export async function getOriginAdminMetrics(): Promise<OriginAdminMetrics> {
     recentPickups,
     pickupsTrend,
   ] = await Promise.all([
-    db.invoice.count({ where: { status: "Pending Pickup" } }),
-    countStatusTransitionsSince("Collected", todayStart),
-    db.invoice.count({ where: { status: "Received At Origin" } }),
-    db.container.count({ where: { status: "In_Transit" } }),
-    db.container.count({ where: { createdAt: { gte: todayStart } } }),
+    db.invoice.count({ where: { status: "Pending Pickup", ...invoiceZone } }),
+    countStatusTransitionsSince("Collected", todayStart, zoneId),
+    db.invoice.count({ where: { status: "Received At Origin", ...invoiceZone } }),
+    db.container.count({ where: { status: "In_Transit", ...containerZone } }),
+    db.container.count({ where: { createdAt: { gte: todayStart }, ...containerZone } }),
     db.invoice.findMany({
       where: {
         status: { in: ["Collected", "Received At Origin"] },
         updatedAt: { gte: todayStart },
         pickupDriver: { not: null },
+        ...invoiceZone,
       },
       select: { pickupDriver: true },
       distinct: ["pickupDriver"],
@@ -399,6 +421,7 @@ export async function getOriginAdminMetrics(): Promise<OriginAdminMetrics> {
     db.invoice.findMany({
       where: {
         status: { in: ["Pending Pickup", "Collected", "Received At Origin"] },
+        ...invoiceZone,
       },
       take: 8,
       orderBy: { updatedAt: "desc" },
@@ -409,7 +432,7 @@ export async function getOriginAdminMetrics(): Promise<OriginAdminMetrics> {
         updatedAt: true,
       },
     }),
-    statusTransitionTrend("Collected"),
+    statusTransitionTrend("Collected", zoneId),
   ]);
 
   return {

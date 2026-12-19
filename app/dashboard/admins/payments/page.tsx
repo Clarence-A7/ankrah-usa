@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getSession } from "@/app/lib/session";
 import { db } from "@/app/lib/db";
+import { getZoneInvoiceIds, getZoneViewScope } from "@/app/lib/zone-scope";
 import PaymentsClient from "./PaymentsClient";
 
 const PAGE_SIZE = 25;
@@ -21,7 +22,8 @@ export default async function PaymentsPage({
   if (!session?.userId) {
     redirect("/login");
   }
-  if (session.role !== "super_admin" && session.role !== "origin_admin") {
+  // Finance is super-admin only — zone admins never see company payments.
+  if (session.role !== "super_admin") {
     redirect("/unauthorized");
   }
 
@@ -44,6 +46,15 @@ export default async function PaymentsPage({
   const page = Math.max(1, parseInt(params.page || "1", 10) || 1);
 
   const where: Record<string, unknown> = {};
+
+  // Zone scope: a zone-scoped origin_admin only sees payments for invoices in
+  // their zone; super_admin sees all, or the one zone they picked in the
+  // "Viewing" switcher.
+  const zoneInvoiceIds = await getZoneInvoiceIds(await getZoneViewScope());
+  if (zoneInvoiceIds !== null) {
+    where.invoiceId = { in: zoneInvoiceIds };
+  }
+
   if (query) {
     where.OR = [
       { invoiceNumber: { contains: query } },

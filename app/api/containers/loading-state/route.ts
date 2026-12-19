@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "../../../lib/db";
 import { getSession } from "../../../lib/session";
+import { zoneInvoiceWhere } from "../../../lib/zone-scope";
 
 const CARGO_ONLY = { where: { isCharge: false } } as const;
 
@@ -27,6 +28,10 @@ export async function GET(req: NextRequest) {
     .get("containerNumber")
     ?.trim()
     .toUpperCase();
+
+  // Zone scope: a zone-scoped origin_admin only resumes containers that hold an
+  // invoice in their zone; super_admin (no zoneId) sees all.
+  const scope = zoneInvoiceWhere({ role: session.role, zoneId: session.zoneId });
 
   try {
     // ── DETAIL: one open container's full loading state ────────────────────
@@ -47,6 +52,7 @@ export async function GET(req: NextRequest) {
           invoices: {
             select: {
               invoiceNumber: true,
+              zoneId: true,
               items: {
                 ...CARGO_ONLY,
                 select: { itemType: true, quantity: true, loadedQuantity: true },
@@ -61,6 +67,17 @@ export async function GET(req: NextRequest) {
         return NextResponse.json(
           { error: "Container not found." },
           { status: 404 },
+        );
+      }
+      // A zone-scoped admin may only resume a container holding one of their
+      // zone's invoices.
+      if (
+        scope.zoneId &&
+        !container.invoices.some((inv) => inv.zoneId === scope.zoneId)
+      ) {
+        return NextResponse.json(
+          { error: "This container is outside your zone." },
+          { status: 403 },
         );
       }
       if (container.status !== null) {
@@ -95,7 +112,10 @@ export async function GET(req: NextRequest) {
 
     // ── LIST: open containers with something loaded, for the picker ────────
     const containers = await db.container.findMany({
-      where: { status: null, invoices: { some: {} } },
+      where: {
+        status: null,
+        invoices: { some: scope.zoneId ? { zoneId: scope.zoneId } : {} },
+      },
       select: {
         id: true,
         originCity: true,

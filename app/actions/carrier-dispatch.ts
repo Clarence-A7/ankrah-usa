@@ -4,6 +4,7 @@ import { z } from "zod";
 import crypto from "node:crypto";
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
+import { assertInvoiceZoneAccess } from "../lib/zone-scope";
 import {
   getCarrierConfig,
   getDropoffFacilities,
@@ -252,6 +253,10 @@ export async function dispatchContractedCarrier(
     return { success: false, error: dParsed.error.issues[0]?.message ?? "Invalid carrier details." };
   }
 
+  // Zone scope: a zone-scoped origin_admin may only dispatch their own zone.
+  const zoneCheck = await assertInvoiceZoneAccess(idsParsed.data, "id");
+  if (!zoneCheck.ok) return { success: false, error: zoneCheck.error };
+
   const facility = await resolveFacility(dParsed.data.facilityId);
   if (!facility.ok) return { success: false, error: facility.error };
 
@@ -364,6 +369,10 @@ export async function reassignCarrierDispatch(
 
   const idsParsed = InvoiceIdsSchema.safeParse(invoiceIds);
   if (!idsParsed.success) return { success: false, error: "Invalid invoice selection." };
+
+  // Zone scope: a zone-scoped origin_admin may only reassign their own zone.
+  const zoneCheck = await assertInvoiceZoneAccess(idsParsed.data, "id");
+  if (!zoneCheck.ok) return { success: false, error: zoneCheck.error };
 
   // Validate the target up front.
   let detailsParsed: CarrierDetailsInput | null = null;

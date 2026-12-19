@@ -1,22 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/app/lib/session";
+import { getZoneViewScope, zoneInvoiceWhere } from "@/app/lib/zone-scope";
 
 const VALID_TYPES = ["revenue", "unpaid", "customers", "vehicle", "demography"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Streams a branded report PDF for the reporting page. Super-admin only.
- * Delegates rendering to the PHP dompdf endpoint (same pattern as the invoice
- * and dispatch-manifest PDFs).
+ * Streams a branded report PDF for the reporting page. Available to super_admin
+ * and origin_admin; a zone-scoped origin_admin only ever gets their own zone's
+ * data. Delegates rendering to the PHP dompdf endpoint (same pattern as the
+ * invoice and dispatch-manifest PDFs).
  */
 export async function POST(req: NextRequest) {
   const session = await getSession();
   if (!session?.userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (session.role !== "super_admin") {
+  if (session.role !== "super_admin" && session.role !== "origin_admin") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
+
+  // The zone filter is derived from the authenticated session (and the
+  // super-admin "Viewing" switcher), NEVER from the request body — a zone admin
+  // can't ask for another zone's report. "" means all zones (unscoped super).
+  const scope = await getZoneViewScope();
+  const zoneId = zoneInvoiceWhere(scope).zoneId ?? "";
 
   const body = await req.json().catch(() => null);
   const reportType = String(body?.reportType ?? "");
@@ -41,7 +49,7 @@ export async function POST(req: NextRequest) {
     const res = await fetch(`${baseUrl}/generate-report-pdf.php`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-pickup-portal-token": token },
-      body: JSON.stringify({ reportType, from, to }),
+      body: JSON.stringify({ reportType, from, to, zoneId }),
       cache: "no-store",
     });
 
