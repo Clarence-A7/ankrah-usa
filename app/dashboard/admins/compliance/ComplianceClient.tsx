@@ -19,6 +19,7 @@ const card: CSSProperties = {
   borderRadius: 12,
   padding: "20px 22px",
   marginBottom: "2rem",
+  boxShadow: "var(--shadow-sm)",
 };
 const subtitle: CSSProperties = {
   fontSize: 14,

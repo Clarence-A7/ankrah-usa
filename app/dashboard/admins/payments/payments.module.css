@@ -54,6 +54,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 200px;
+  box-shadow: var(--shadow-sm);
 }
 
 .summaryLabel {
@@ -138,6 +139,7 @@
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 12px;
   overflow-x: auto;
+  box-shadow: var(--shadow-sm);
 }
 
 .table {
@@ -283,6 +285,7 @@
   padding: 18px;
   position: sticky;
   top: 24px;
+  box-shadow: var(--shadow-sm);
 }
 
 .activityHeader {

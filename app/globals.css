@@ -1,12 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Varela+Round&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 @import "tailwindcss";
 
 /* ==========================================================================
    DESIGN TOKENS (LIGHT & DARK MODES)
    ========================================================================== */
 :root {
-  --font-sans: 'Varela Round', system-ui, sans-serif;
+  --font-sans: 'Inter', system-ui, sans-serif;
   --font-heading: 'Inter', sans-serif;
 
   --background: #FAFAFA;
@@ -23,8 +22,8 @@
   --color-secondary: #74d0f3;
   --color-secondary-hover: #58beea;
 
-  --color-accent: #f97316; /* Brand Vibrant Orange */
-  --color-accent-hover: #ea580c;
+  --color-accent: #13315c; /* Deep brand navy (block-900) — retired off-brand orange */
+  --color-accent-hover: #0d2444;
   --color-accent-text: #FFFFFF;
 
   --color-text-primary: #111827;
@@ -32,9 +31,16 @@
   --color-text-inverse: #FFFFFF;
 
   /* REVERTED: Geometric block layout shape instead of round pill */
-  --radius-button: 0.5rem; 
-  --shadow-accent: 0 4px 12px rgba(249, 115, 22, 0.25);
+  --radius-button: 0.5rem;
+  --shadow-accent: 0 4px 12px rgba(19, 49, 92, 0.22);
   --transition-fast: 0.2s ease;
+
+  /* Premium layered elevation scale (soft, low-opacity, two-layer) */
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.07), 0 1px 2px -1px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 6px 16px -4px rgba(16, 24, 40, 0.08), 0 2px 6px -2px rgba(16, 24, 40, 0.05);
+  --shadow-lg: 0 16px 32px -8px rgba(16, 24, 40, 0.12), 0 4px 10px -4px rgba(16, 24, 40, 0.06);
+  --ring-focus: 0 0 0 3px rgba(46, 99, 175, 0.30);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -48,6 +54,12 @@
 
     --color-text-primary: #f0f0f0;
     --color-text-secondary: #cbd5e1;
+
+    /* Deeper shadows read better on dark surfaces */
+    --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.40);
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.50), 0 1px 2px -1px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 6px 16px -4px rgba(0, 0, 0, 0.55), 0 2px 6px -2px rgba(0, 0, 0, 0.40);
+    --shadow-lg: 0 16px 32px -8px rgba(0, 0, 0, 0.60), 0 4px 10px -4px rgba(0, 0, 0, 0.45);
   }
 }
 
@@ -173,12 +185,29 @@ p { font-size: 16px; color: var(--color-text-secondary); line-height: 1.6; }
 .btn-md { padding: 12px 20px; font-size: 15px; }
 .btn-lg { padding: 16px 24px; font-size: 17px; }
 
+/* Premium micro-interactions: resting lift, hover raise, press settle, focus ring */
+.btn-primary, .btn-secondary { box-shadow: var(--shadow-xs); }
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.btn-accent:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: var(--shadow-xs);
+}
+.btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
 /* ==========================================================================
    OTHER WORKSPACE UTILITIES
    ========================================================================== */
 @utility dashboard-container { @apply p-8 max-w-7xl mx-auto; }
 @utility dashboard-header { @apply flex justify-between items-center mb-8; }
-@utility tms-table-container { @apply bg-[var(--card-bg)] rounded-xl shadow-md border border-[var(--border-color)] overflow-hidden transition-colors; }
+@utility tms-table-container { @apply bg-[var(--card-bg)] rounded-xl border border-[var(--border-color)] overflow-hidden transition-colors; box-shadow: var(--shadow-sm); }
 @utility tms-table { @apply w-full text-left border-collapse; }
 @utility tms-table-thead { @apply bg-[var(--table-header-bg)] border-b border-[var(--border-color)] transition-colors; }
 @utility tms-table-th { @apply px-6 py-4 text-sm font-semibold text-[var(--muted-text)] transition-colors; }

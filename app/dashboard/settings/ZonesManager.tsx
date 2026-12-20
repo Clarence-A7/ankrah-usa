@@ -236,6 +236,7 @@ function ZoneCard({
       style={{
         border: "1px solid #e2e8f0",
         borderRadius: 12,
+        boxShadow: "var(--shadow-sm)",
         padding: "1rem 1.1rem",
         background: isActive ? "#fff" : "#f8fafc",
       }}

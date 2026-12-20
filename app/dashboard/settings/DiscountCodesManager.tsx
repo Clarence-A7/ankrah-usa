@@ -159,7 +159,7 @@ export default function DiscountCodesManager({ initialCodes }: { initialCodes: D
       )}
 
       {/* Create / edit form */}
-      <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.9rem", background: "#fff" }}>
+      <div style={{ border: "1px solid #e2e8f0", borderRadius: 12, boxShadow: "var(--shadow-sm)", padding: "1.25rem", display: "flex", flexDirection: "column", gap: "0.9rem", background: "#fff" }}>
         <strong style={{ fontSize: "0.95rem", color: "#0f172a" }}>{editingId ? "Edit code" : "Create a new code"}</strong>
 
         <div style={{ display: "flex", gap: "1rem", flexWrap: "wrap" }}>

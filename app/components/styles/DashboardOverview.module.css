@@ -115,6 +115,16 @@
   background: var(--card-bg);
   border-radius: 0.75rem; /* blocky, matches --radius-button's direction without being a pill */
   padding: 1.25rem;
+  box-shadow: var(--shadow-sm);
+  transition: box-shadow var(--transition-fast), transform var(--transition-fast);
+}
+.card:hover {
+  box-shadow: var(--shadow-md);
+  transform: translateY(-2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card { transition: none; }
+  .card:hover { transform: none; }
 }
 
 .cardLg {
