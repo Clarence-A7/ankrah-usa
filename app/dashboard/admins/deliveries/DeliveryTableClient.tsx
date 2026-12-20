@@ -450,10 +450,9 @@ export default function DeliveryTableClient({
             across all statuses
           </p>
         )}
-      </div>
-
-      <div className={styles.tableWrapper}>
-        <Table columns={columns} data={filteredData} />
+        <div className={styles.tableWrapper}>
+          <Table columns={columns} data={filteredData} />
+        </div>
       </div>
 
       <InvoiceDetailsModal

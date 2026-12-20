@@ -76,7 +76,7 @@ export default function CreateUserPage() {
       if (result.success) {
         setStatusMessage({
           isError: false,
-          text: result.message || "User inserted successfully!",
+          text: result.message || "Staff member onboarded.",
         });
         // Reset form inputs upon successful registration
         setName("");
@@ -107,7 +107,11 @@ export default function CreateUserPage() {
     <div className={styles.managementContainer}>
       <div className={styles.formWrapper}>
         <div className={styles.headerBlock}>
-          <h1 className={styles.titleText}>Provision Platform Node User</h1>
+          <h1 className={styles.titleText}>Add Staff Member</h1>
+          <p className={styles.subtitleText}>
+            Create a staff account, set a temporary password, and assign their
+            role and consolidation zone.
+          </p>
         </div>
 
         {statusMessage && (
@@ -228,9 +232,7 @@ export default function CreateUserPage() {
           </div>
 
           <div className={styles.formGroup}>
-            <label className={styles.inputLabel}>
-              Platform Operational Role Designation
-            </label>
+            <label className={styles.inputLabel}>Role</label>
             <div className={styles.selectWrapper}>
               <select
                 value={role}
@@ -290,7 +292,7 @@ export default function CreateUserPage() {
             className={`btn btn-primary btn-lg ${styles.submitButton}`}
             disabled={isLoading}
           >
-            {isLoading ? "Provisioning Asset..." : "Insert User Into Database"}
+            {isLoading ? "Onboarding…" : "Onboard User"}
           </button>
         </form>
       </div>

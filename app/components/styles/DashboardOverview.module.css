@@ -54,9 +54,9 @@
 .title {
   font-size: 1.75rem;
   margin: 0.25rem 0 0;
-  /* color + font-family inherit from the global h1 rule (var(--color-primary),
-     var(--font-heading)) — not overridden here so it stays in sync with the
-     rest of the app if those tokens change. */
+  /* Dark title to match every other admin page heading (#202124). font-family
+     still inherits the global h1 rule (var(--font-heading) = Inter). */
+  color: #202124;
 }
 
 .headerActions {

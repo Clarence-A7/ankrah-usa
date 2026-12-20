@@ -137,9 +137,5 @@ export default async function PickupsDashboardPage() {
   // zone they picked in the "Viewing" switcher.
   const invoicesData = await getInvoicesManifest(await getZoneViewScope());
 
-  return (
-    <div className={styles.container}>
-      <PickupsTableClient invoicesData={invoicesData} />
-    </div>
-  );
+  return <PickupsTableClient invoicesData={invoicesData} />;
 }

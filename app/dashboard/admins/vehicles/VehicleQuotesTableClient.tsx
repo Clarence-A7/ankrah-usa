@@ -334,7 +334,8 @@ export default function VehicleQuotesTableClient({
         <h1
           style={{
             fontSize: "1.5rem",
-            color: "#2e63af",
+            fontWeight: 700,
+            color: "#202124",
             margin: "0 0 0.5rem 0",
           }}
         >
@@ -433,10 +434,9 @@ export default function VehicleQuotesTableClient({
             &quot; across all statuses
           </p>
         )}
-      </div>
-
-      <div className={styles.tableWrapper}>
-        <Table columns={columns} data={filteredData} />
+        <div className={styles.tableWrapper}>
+          <Table columns={columns} data={filteredData} />
+        </div>
       </div>
 
       {selectedRequest && (

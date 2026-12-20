@@ -86,7 +86,7 @@ export default function CarriersClient() {
 
   return (
     <div style={{ padding: "2rem" }}>
-      <h1 style={{ fontSize: "1.5rem", color: "#2e63af", margin: "0 0 0.25rem" }}>Contracted Carriers</h1>
+      <h1 style={{ fontSize: "1.5rem", fontWeight: 700, color: "#202124", margin: "0 0 0.25rem" }}>Contracted Carriers</h1>
       <p style={{ color: "#6b7280", fontSize: "0.9rem", margin: "0 0 1rem" }}>
         Ad-hoc carrier pickup runs — agreements, insurance, and the identity/location captures made during pickup.
       </p>
