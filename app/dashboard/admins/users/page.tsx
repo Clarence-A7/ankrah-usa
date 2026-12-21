@@ -8,7 +8,7 @@ export default async function StaffPage() {
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   // Matches the role list already gating the "Staff" link in Sidebar.tsx —

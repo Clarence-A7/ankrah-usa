@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 export default async function CompliancePage() {
   const session = await getSession();
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
   if (session.role !== "super_admin" && session.role !== "origin_admin") {
     redirect("/unauthorized");

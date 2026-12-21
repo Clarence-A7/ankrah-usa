@@ -20,7 +20,7 @@ export default async function PaymentsPage({
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
   // Finance is super-admin only — zone admins never see company payments.
   if (session.role !== "super_admin") {

@@ -7,7 +7,7 @@ export default async function DestinationDriverPage() {
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   if (session.role !== "d_driver") {
