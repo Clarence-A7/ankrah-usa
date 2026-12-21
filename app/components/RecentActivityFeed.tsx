@@ -31,6 +31,16 @@ interface ActivityEvent {
   at: string;
 }
 
+interface ActivityCounts {
+  bookingsToday: number;
+  statusChangesToday: number;
+  deliveredToday: number;
+  paymentsToday: number;
+  paymentsTodayAmount: number;
+  inTransitNow: number;
+  at: string;
+}
+
 type LoadState =
   | { status: "loading" }
   | { status: "error"; code: number | null }
@@ -60,14 +70,40 @@ const TYPE_DOT: Record<ActivityType, string> = {
   delivery: styles.dotDelivery,
 };
 
+const currencyWhole = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+
 export default function RecentActivityFeed() {
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [counts, setCounts] = useState<ActivityCounts | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
+
+    // Counts are a non-blocking enhancement: fetch them alongside the feed, but
+    // a counts failure never blanks the feed (and vice versa).
+    void (async () => {
+      try {
+        const res = await fetch("/api/activity/counts", {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) return;
+        const body = (await res.json()) as { data: ActivityCounts };
+        setCounts(body.data);
+      } catch {
+        /* leave the last good counts in place */
+      }
+    })();
 
     try {
       const res = await fetch("/api/activity", {
@@ -122,6 +158,36 @@ export default function RecentActivityFeed() {
             </button>
           </div>
         </header>
+
+        {counts && (
+          <section className={styles.counts} aria-label="Live activity counts">
+            <div className={`${styles.countCard} ${styles.cBooking}`}>
+              <span className={styles.countNum}>{counts.bookingsToday}</span>
+              <span className={styles.countLabel}>Bookings today</span>
+            </div>
+            <div className={`${styles.countCard} ${styles.cStatus}`}>
+              <span className={styles.countNum}>{counts.statusChangesToday}</span>
+              <span className={styles.countLabel}>Status changes today</span>
+            </div>
+            <div className={`${styles.countCard} ${styles.cPayment}`}>
+              <span className={styles.countNum}>{counts.paymentsToday}</span>
+              <span className={styles.countLabel}>
+                Payments today
+                {counts.paymentsTodayAmount > 0
+                  ? ` · ${currencyWhole.format(counts.paymentsTodayAmount)}`
+                  : ""}
+              </span>
+            </div>
+            <div className={`${styles.countCard} ${styles.cDelivery}`}>
+              <span className={styles.countNum}>{counts.deliveredToday}</span>
+              <span className={styles.countLabel}>Delivered today</span>
+            </div>
+            <div className={`${styles.countCard} ${styles.cTransit}`}>
+              <span className={styles.countNum}>{counts.inTransitNow}</span>
+              <span className={styles.countLabel}>In transit now</span>
+            </div>
+          </section>
+        )}
 
         {state.status === "loading" && (
           <div className={styles.stateCard} aria-busy="true" aria-live="polite">

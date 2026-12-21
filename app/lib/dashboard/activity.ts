@@ -36,6 +36,63 @@ function toNumber(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/**
+ * Live counts for the super_admin Home Screen widget / in-app KPI strip.
+ * The four "today" counts mirror the feed's four event types; `inTransitNow`
+ * is a current snapshot of shipments sealed into a container and on the water.
+ * Aggregate-only — no invoice numbers, customers, or per-shipment detail —
+ * so it is safe to expose to the (revocable, read-only) widget token.
+ *
+ * "Today" uses the server clock's calendar day, matching the rest of the
+ * dashboard metrics (app/lib/dashboard/metrics.ts).
+ */
+export interface ActivityCounts {
+  bookingsToday: number;
+  statusChangesToday: number;
+  deliveredToday: number;
+  paymentsToday: number;
+  paymentsTodayAmount: number;
+  inTransitNow: number;
+  at: string; // ISO timestamp of computation
+}
+
+function startOfToday(): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+export async function getActivityCounts(): Promise<ActivityCounts> {
+  const since = startOfToday();
+
+  const [bookingsToday, statusChangesToday, deliveredToday, paysAgg, inTransitNow] =
+    await Promise.all([
+      db.invoice.count({ where: { createdAt: { gte: since } } }),
+      db.statusHistory.count({
+        where: { createdAt: { gte: since }, status: { not: "Delivered" } },
+      }),
+      db.statusHistory.count({
+        where: { createdAt: { gte: since }, status: "Delivered" },
+      }),
+      db.payments.aggregate({
+        where: { createdAt: { gte: since } },
+        _count: { _all: true },
+        _sum: { amount: true },
+      }),
+      db.invoice.count({ where: { status: "In-Transit" } }),
+    ]);
+
+  return {
+    bookingsToday,
+    statusChangesToday,
+    deliveredToday,
+    paymentsToday: paysAgg._count._all,
+    paymentsTodayAmount: toNumber(paysAgg._sum.amount),
+    inTransitNow,
+    at: new Date().toISOString(),
+  };
+}
+
 export async function getRecentActivity(limit = 40): Promise<ActivityEvent[]> {
   // Each source is capped at `limit` before the merge, so the final
   // `limit` slice is correct no matter how the newest events are spread

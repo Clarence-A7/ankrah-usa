@@ -50,6 +50,66 @@
   white-space: nowrap;
 }
 
+/* Live counts KPI strip — a responsive grid of small cards above the feed. */
+.counts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+@media (min-width: 560px) {
+  .counts {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+.countCard {
+  background: #ffffff;
+  border: 1px solid var(--separator, #e4e8f0);
+  border-left: 4px solid var(--separator, #e4e8f0);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  box-shadow: 0 1px 2px rgba(19, 49, 92, 0.04);
+}
+
+.countNum {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--foreground, #202124);
+  font-variant-numeric: tabular-nums;
+}
+
+.countLabel {
+  font-size: 0.72rem;
+  color: var(--muted-text, #6c7a94);
+  line-height: 1.2;
+}
+
+.cBooking {
+  border-left-color: var(--color-primary, #2e63af);
+}
+
+.cStatus {
+  border-left-color: var(--color-secondary, #74d0f3);
+}
+
+.cPayment {
+  border-left-color: var(--success, #1e9e5a);
+}
+
+.cDelivery {
+  border-left-color: var(--accent, #13315c);
+}
+
+.cTransit {
+  border-left-color: #b07d2b;
+}
+
 .stateCard {
   padding: 1.75rem 1.25rem;
   border-radius: 14px;
