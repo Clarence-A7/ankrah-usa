@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "./../../../../lib/db";
 import { getSession } from "@/app/lib/session";
 import { sendMail } from "@/app/lib/mail";
+import { signReviewToken } from "@/app/lib/review-token";
+import { appBaseUrl } from "@/app/lib/carrier";
 
 const ADMIN_ROLES = new Set(["super_admin", "origin_admin", "destination_admin"]);
 const DRIVER_ROLES = new Set(["o_driver", "d_driver"]);
@@ -29,7 +31,16 @@ function deliveryEmailHtml(d: {
   destinationCity: string;
   deliveredOn: string;
   podCid: string;
+  reviewUrl: string;
 }): string {
+  // Email-safe star links (clients can't host a modal): each opens the review
+  // page with that rating preselected. Centered so it reads on a phone.
+  const stars = [1, 2, 3, 4, 5]
+    .map(
+      (n) =>
+        `<a href="${d.reviewUrl}?stars=${n}" style="text-decoration:none;color:#e0a528;font-size:34px;line-height:1;padding:0 3px;" aria-label="${n} star${n > 1 ? "s" : ""}">&#9733;</a>`,
+    )
+    .join("");
   return `
     <h2 style="color:#0f172a;font-size:1.3rem;margin:0 0 4px;text-align:center;">Delivered &#10003;</h2>
     <p style="text-align:center;color:#16a34a;font-weight:600;margin:0 0 22px;">Your shipment has arrived.</p>
@@ -38,6 +49,11 @@ function deliveryEmailHtml(d: {
     <p style="margin:22px 0 8px;font-weight:600;color:#0f172a;">Proof of delivery</p>
     <img src="cid:${d.podCid}" alt="Proof of delivery photo" style="width:100%;max-width:520px;border-radius:10px;border:1px solid #e2e8f0;display:block;" />
     <p style="font-size:0.82rem;color:#94a3b8;margin:8px 0 0;">Photo taken by our delivery team at the time of delivery.</p>
+    <div style="margin:26px 0 0;padding:20px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;text-align:center;">
+      <p style="margin:0 0 10px;font-weight:600;color:#0f172a;">How was your delivery?</p>
+      <p style="margin:0 0 14px;line-height:1;">${stars}</p>
+      <a href="${d.reviewUrl}" style="display:inline-block;background:#2e63af;color:#ffffff;font-weight:600;text-decoration:none;padding:11px 22px;border-radius:10px;font-size:0.95rem;">Leave feedback</a>
+    </div>
     <p style="margin:22px 0 0;">Thank you for shipping with Ankrah F&amp;L.</p>`;
 }
 
@@ -151,6 +167,7 @@ export async function PATCH(
           timeStyle: "short",
           timeZone: "America/New_York",
         });
+        const reviewUrl = `${appBaseUrl()}/review/${await signReviewToken(shipment.id)}`;
         await sendMail({
           to: email,
           subject: `Delivered — Invoice #${shipment.invoiceNumber}`,
@@ -161,6 +178,7 @@ export async function PATCH(
             destinationCity: shipment.destinationCity,
             deliveredOn,
             podCid,
+            reviewUrl,
           }),
           attachments: [
             {

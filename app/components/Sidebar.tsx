@@ -24,6 +24,7 @@ import {
   Car,
   ShieldCheck,
   Truck,
+  MessageSquare,
   type LucideIcon,
 } from "lucide-react";
 import styles from "./styles/Sidebar.module.css";
@@ -334,6 +335,13 @@ export const Sidebar: React.FC = () => {
       name: "Reporting",
       icon: BarChart3,
       href: "/dashboard/admins/reporting",
+      roles: ["super_admin"],
+      group: "system",
+    },
+    {
+      name: "Feedback",
+      icon: MessageSquare,
+      href: "/dashboard/admins/feedback",
       roles: ["super_admin"],
       group: "system",
     },

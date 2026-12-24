@@ -186,3 +186,14 @@ p { font-size: 16px; color: var(--color-text-secondary); line-height: 1.6; }
 @utility tms-table-td { @apply px-6 py-4 text-[var(--foreground)] transition-colors; }
 @utility badge-pending { @apply bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-400 border border-amber-200 dark:border-amber-900/60 text-xs font-semibold px-2.5 py-1 rounded-md transition-colors; }
 @utility badge-containerized { @apply bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-400 border border-blue-200 dark:border-blue-900/60 text-xs font-semibold px-2.5 py-1 rounded-md transition-colors; }
+/* ==========================================================================
+   SETTINGS — tighter card edge padding on small screens
+   The per-section wrappers use an inline padding of 2rem, which eats ~64px of
+   a phone's width. Pull the horizontal padding in on mobile (vertical stays).
+   ========================================================================== */
+@media (max-width: 640px) {
+  .settings-page > div {
+    padding-left: 1.1rem !important;
+    padding-right: 1.1rem !important;
+  }
+}

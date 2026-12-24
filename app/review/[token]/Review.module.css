@@ -1,0 +1,167 @@
+/* Public, mobile-first delivery-review page. Brand: primary #2e63af, navy
+   #13315c, success #1e9e5a, star gold #e0a528. Light surface (matches the
+   branded email the customer just came from). */
+
+.wrap {
+  min-height: 100dvh;
+  margin: 0;
+  padding: calc(env(safe-area-inset-top) + 20px) 16px calc(env(safe-area-inset-bottom) + 28px);
+  background: #eef2f7;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  font-family: Inter, Arial, Helvetica, sans-serif;
+  color: #334155;
+  box-sizing: border-box;
+}
+
+.card {
+  width: 100%;
+  max-width: 460px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 28px 22px;
+  box-sizing: border-box;
+}
+
+.brand {
+  text-align: center;
+  color: #2e63af;
+  font-size: 20px;
+  font-weight: 700;
+  margin: 0 0 18px;
+}
+
+.title {
+  text-align: center;
+  color: #13315c;
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+
+.sub {
+  text-align: center;
+  font-size: 14px;
+  color: #64748b;
+  margin: 0 0 22px;
+  line-height: 1.5;
+}
+
+.stars {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 0 0 20px;
+}
+
+.star {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 6px;
+  min-width: 52px;
+  min-height: 52px;
+  font-size: 40px;
+  line-height: 1;
+  color: #d9dee6;
+  cursor: pointer;
+  transition: color 0.12s ease, transform 0.08s ease;
+}
+
+.star:active {
+  transform: scale(0.92);
+}
+
+.starOn {
+  color: #e0a528;
+}
+
+.ratingHint {
+  text-align: center;
+  font-size: 13px;
+  color: #94a3b8;
+  margin: -12px 0 18px;
+  min-height: 16px;
+}
+
+.label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #475569;
+  margin: 0 0 6px;
+}
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 110px;
+  resize: vertical;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 15px;
+  color: #1f2937;
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  margin: 0 0 20px;
+}
+
+.textarea:focus {
+  outline: none;
+  border-color: #2e63af;
+  box-shadow: 0 0 0 3px rgba(46, 99, 175, 0.15);
+}
+
+.submit {
+  width: 100%;
+  min-height: 52px;
+  border: none;
+  border-radius: 12px;
+  background: #2e63af;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submit:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.error {
+  text-align: center;
+  color: #b91c1c;
+  font-size: 14px;
+  margin: 14px 0 0;
+  min-height: 18px;
+}
+
+/* Thank-you / invalid states */
+.done {
+  text-align: center;
+  padding: 10px 0 0;
+}
+
+.doneIcon {
+  font-size: 46px;
+  color: #1e9e5a;
+  margin: 0 0 8px;
+}
+
+.doneTitle {
+  color: #13315c;
+  font-size: 20px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.doneText {
+  font-size: 14px;
+  color: #64748b;
+  margin: 0;
+  line-height: 1.6;
+}

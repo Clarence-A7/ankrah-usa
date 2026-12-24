@@ -11,7 +11,9 @@ import {
   getCarrierSettings,
 } from "@/app/actions/settings";
 import { listDiscountCodes } from "@/app/actions/discount-codes";
+import { listMailboxes } from "@/app/actions/mailboxes";
 import ZonesManager from "./ZonesManager";
+import MailboxesManager from "./MailboxesManager";
 import HubManager from "./HubManager";
 import TaxManager from "./TaxManager";
 import CommercialManager from "./CommercialManager";
@@ -41,7 +43,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier] =
+  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier, mailboxes] =
     await Promise.all([
       getZones(),
       getCompanyHub(),
@@ -51,10 +53,11 @@ export default async function SettingsPage() {
       getCommercialSettings(),
       listDiscountCodes(),
       getCarrierSettings(),
+      listMailboxes(),
     ]);
 
   return (
-    <div className={styles.container}>
+    <div className={`${styles.container} settings-page`}>
       <HubManager initialHub={hub} />
       <TaxManager initialTax={tax} />
       <CommercialManager initialCommercial={commercial} />
@@ -62,6 +65,7 @@ export default async function SettingsPage() {
       <ServiceSplitManager initialSplit={split} />
       <DiscountManager initialDiscount={discount} />
       <DiscountCodesManager initialCodes={discountCodes} />
+      <MailboxesManager initialMailboxes={mailboxes} />
       <ZonesManager initialZones={zones} />
     </div>
   );
