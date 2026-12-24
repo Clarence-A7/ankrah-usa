@@ -10,6 +10,11 @@
   min-width: 0; /* prevents flex children with wide content from pushing the sidebar off-screen */
   max-height: 100vh;
   overflow-y: auto; /* fallback only — if page content fits, this never shows a scrollbar */
+  /* Without this, overflow-y:auto makes the browser compute overflow-x to `auto`
+     too, so any too-wide element scrolls the whole content area sideways on
+     mobile. Contain it here: pages must keep their own wide content (tables,
+     code) in an inner overflow-x:auto wrapper rather than bleeding the shell. */
+  overflow-x: hidden;
 }
 
 .container {

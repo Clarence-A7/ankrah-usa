@@ -77,6 +77,17 @@ html, body {
   margin: 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Mobile bleed guard: no page should ever scroll sideways. `clip` (where
+     supported) contains overflow without creating a scroll container, so
+     position:sticky still works; `hidden` is the fallback. */
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* Replaced media must never exceed its column and force a sideways scroll. */
+img, svg, video, canvas, iframe {
+  max-width: 100%;
 }
 
 h1, h2, h3 {
