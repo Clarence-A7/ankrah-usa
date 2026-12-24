@@ -22,3 +22,21 @@
   max-width: 1400px;
   margin: 0 auto;
 }
+
+/* ──────────────────────────────────────────────────────────────────────────
+   CONSISTENT MOBILE EDGE PADDING
+   Dashboard pages each set their own horizontal padding (1.5–2.5rem), so the
+   gap to the screen edge was different on every page. On phones, standardize it
+   to ONE value at the shell and zero out each page root's own horizontal
+   padding so nothing stacks or drifts. Every page lines up at the same edge.
+   ────────────────────────────────────────────────────────────────────────── */
+@media (max-width: 640px) {
+  .mainContent {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+  .mainContent > * {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
