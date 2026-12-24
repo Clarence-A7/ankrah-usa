@@ -13,6 +13,17 @@
   margin-bottom: 1.5rem;
 }
 
+/* On mobile the page heading stands alone on its own row, with any controls
+   (dropdowns, export/search) stacked full-width below it — never squeezed
+   beside the title. */
+@media (max-width: 640px) {
+  .headerRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.85rem;
+  }
+}
+
 .title {
   font-size: 1.5rem;
   font-weight: 700;
@@ -34,6 +45,9 @@
   gap: 0.75rem;
   align-items: center;
   justify-content: space-between;
+  /* Let the title + search/filters drop to a second line on narrow screens
+     instead of forcing the row past the viewport. */
+  flex-wrap: wrap;
 }
 .actionBtn {
 min-width: 100px;
@@ -47,6 +61,8 @@ min-width: 100px;
   background-color: #ffffff;
   color: #3c4043;
   outline: none;
+  max-width: 100%;
+  box-sizing: border-box;
   transition: border-color 0.15s ease;
   font-family: montserrat, sans-serif;
 }

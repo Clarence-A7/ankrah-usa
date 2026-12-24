@@ -1,0 +1,223 @@
+/* Super-admin Feedback page — mobile-first stacked cards. Uses the dashboard
+   theme tokens from app/globals.css (--foreground, --muted-text, --card-bg,
+   --color-primary). Star gold #e0a528, success #1e9e5a. */
+
+.page {
+  padding: 20px 16px 48px;
+  max-width: 820px;
+  margin: 0 auto;
+  color: var(--foreground);
+}
+
+.header {
+  margin: 0 0 16px;
+}
+
+.title {
+  font-size: 1.4rem;
+  font-weight: 700;
+  margin: 0 0 2px;
+  color: var(--foreground);
+}
+
+.subtitle {
+  font-size: 0.85rem;
+  color: var(--muted-text);
+  margin: 0;
+}
+
+.tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 18px;
+}
+
+.tab {
+  flex: 1;
+  appearance: none;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--muted-text);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tabActive {
+  color: #ffffff;
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+
+.count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.08);
+  font-size: 0.72rem;
+}
+
+.tabActive .count {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.avg {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.avgStars {
+  color: #e0a528;
+  font-size: 1rem;
+  letter-spacing: 2px;
+}
+
+.avgMeta {
+  font-size: 0.8rem;
+  color: var(--muted-text);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  background: var(--card-bg);
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.name {
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--foreground);
+  margin: 0;
+}
+
+.rowStars {
+  color: #e0a528;
+  font-size: 1rem;
+  letter-spacing: 2px;
+  white-space: nowrap;
+}
+
+.meta {
+  font-size: 0.78rem;
+  color: var(--muted-text);
+  margin: 3px 0 0;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  margin-left: 6px;
+  background: rgba(46, 99, 175, 0.12);
+  color: var(--color-primary);
+  text-transform: capitalize;
+}
+
+.feedback {
+  font-size: 0.9rem;
+  color: var(--foreground);
+  margin: 10px 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.noFeedback {
+  font-size: 0.82rem;
+  color: var(--muted-text);
+  font-style: italic;
+  margin: 8px 0 0;
+}
+
+/* Inbox */
+.msgButton {
+  display: block;
+  width: 100%;
+  text-align: left;
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+}
+
+.msgSubject {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--foreground);
+  margin: 4px 0 2px;
+}
+
+.snippet {
+  font-size: 0.82rem;
+  color: var(--muted-text);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  font-size: 0.88rem;
+  color: var(--foreground);
+  margin: 12px 0 0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+  border-top: 1px solid var(--border-color, #e5e7eb);
+  padding-top: 12px;
+}
+
+.mailboxTag {
+  font-size: 0.72rem;
+  color: var(--muted-text);
+}
+
+.empty {
+  text-align: center;
+  padding: 40px 16px;
+  color: var(--muted-text);
+  font-size: 0.9rem;
+}
+
+@media (min-width: 640px) {
+  .list {
+    gap: 14px;
+  }
+}
