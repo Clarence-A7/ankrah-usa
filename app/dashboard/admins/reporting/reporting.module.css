@@ -63,6 +63,14 @@
   margin-left: auto;
 }
 
+/* Stacked under the heading on mobile — align the controls to the left edge
+   instead of being pushed right. */
+@media (max-width: 640px) {
+  .exportBar {
+    margin-left: 0;
+  }
+}
+
 .reportSelect {
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border-color);
