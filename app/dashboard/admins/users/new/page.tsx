@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useRef, useState, useEffect } from "react";
 import { UserRound, User, Mail, Lock, ChevronDown } from "lucide-react";
 import { createUser } from "../actions";
+import { listAssignableZones, type AssignableZone } from "@/app/actions/zones";
 import { resizeImageToDataUrl } from "@/app/lib/image";
 import styles from "../users.module.css"; // Ensure this matches your directory setup
 
@@ -11,6 +12,16 @@ export default function CreateUserPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState("origin_admin");
+  const [zones, setZones] = useState<AssignableZone[]>([]);
+  const [zoneId, setZoneId] = useState("");
+
+  // Zones for the origin-admin assignment dropdown (super_admin assigns; the
+  // list is empty for anyone the server won't let read it).
+  useEffect(() => {
+    listAssignableZones()
+      .then(setZones)
+      .catch(() => setZones([]));
+  }, []);
   const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(null);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -53,6 +64,9 @@ export default function CreateUserPage() {
       formData.append("email", email);
       formData.append("password", password);
       formData.append("role", role);
+      if (role === "origin_admin" || role === "o_driver") {
+        formData.append("zoneId", zoneId);
+      }
       if (avatarDataUrl) {
         formData.append("avatarUrl", avatarDataUrl);
       }
@@ -69,6 +83,7 @@ export default function CreateUserPage() {
         setEmail("");
         setPassword("");
         setRole("origin_admin");
+        setZoneId("");
         setAvatarDataUrl(null);
         setAvatarError(null);
       } else {
@@ -240,6 +255,35 @@ export default function CreateUserPage() {
               />
             </div>
           </div>
+
+          {(role === "origin_admin" || role === "o_driver") && zones.length > 0 && (
+            <div className={styles.formGroup}>
+              <label className={styles.inputLabel}>
+                Consolidation Zone (which branch this origin staff belongs to)
+              </label>
+              <div className={styles.selectWrapper}>
+                <select
+                  value={zoneId}
+                  onChange={(e) => setZoneId(e.target.value)}
+                  className={styles.selectControl}
+                  disabled={isLoading}
+                >
+                  <option value="">— No zone (sees nothing until assigned) —</option>
+                  {zones.map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.number != null ? `Zone ${z.number} — ` : ""}
+                      {z.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown
+                  size={16}
+                  className={styles.selectChevron}
+                  aria-hidden
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="submit"

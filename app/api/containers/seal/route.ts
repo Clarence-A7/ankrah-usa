@@ -12,6 +12,7 @@ import { createHash, timingSafeEqual } from "crypto";
 import { z } from "zod";
 import { db } from "../../../lib/db";
 import { getSession } from "../../../lib/session"; // adjust to your session utils path
+import { assertInvoiceZoneAccess } from "../../../lib/zone-scope";
 import { sendMail } from "../../../lib/mail";
 
 const BodySchema = z.object({
@@ -137,13 +138,24 @@ export async function POST(req: NextRequest) {
     }
 
     // 6. Refuse to seal an empty container
-    const loadedCount = await db.invoice.count({
+    const loaded = await db.invoice.findMany({
       where: { containerId: containerNumber },
+      select: { id: true },
     });
-    if (loadedCount === 0) {
+    if (loaded.length === 0) {
       return NextResponse.json(
         { error: "No invoices are loaded into this container." },
         { status: 409 },
+      );
+    }
+
+    // 6b. Zone scope: a zone-scoped origin_admin may only seal a container whose
+    //     invoices are all in their zone (super_admin seals any).
+    const zoneCheck = await assertInvoiceZoneAccess(loaded.map((i) => i.id));
+    if (!zoneCheck.ok) {
+      return NextResponse.json(
+        { error: "This container is outside your zone." },
+        { status: 403 },
       );
     }
 
@@ -220,7 +232,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       containerStatus: "In-Transit",
       cascaded: result.cascaded,
-      loaded: loadedCount,
+      loaded: loaded.length,
     });
   } catch (error) {
     console.error("❌ Container seal failure:", error); // detail server-side only

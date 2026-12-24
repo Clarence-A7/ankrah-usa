@@ -2,6 +2,7 @@
 import "server-only"; // hard guarantee this never bundles into client code
 import { db } from "../lib/db";
 import { getSession } from "../lib/session";
+import { zoneInvoiceWhere, getZoneViewScope } from "../lib/zone-scope";
 
 const ADMIN_ROLES = ["super_admin", "origin_admin", "destination_admin"] as const;
 
@@ -35,9 +36,18 @@ export async function getContainersForDashboard() {
   const canSeeFinancials =
     session.role === "super_admin" || session.role === "origin_admin";
 
+  // Zone scope (origin_admin only): show containers that hold at least one
+  // invoice in the admin's zone, and aggregate only that zone's invoices within
+  // each container. super_admin sees all (or the one zone picked in the "Viewing"
+  // switcher); destination_admin is unscoped.
+  const scope = zoneInvoiceWhere(await getZoneViewScope());
+  const zoneInvoiceFilter = scope.zoneId ? { zoneId: scope.zoneId } : undefined;
+
   const containers = await db.container.findMany({
+    where: zoneInvoiceFilter ? { invoices: { some: zoneInvoiceFilter } } : undefined,
     include: {
       invoices: {
+        where: zoneInvoiceFilter,
         select: {
           // Only the columns we aggregate — not full invoice rows
           amountPaid: true,

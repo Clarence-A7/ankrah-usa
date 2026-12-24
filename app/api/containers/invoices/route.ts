@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "../../../lib/db";
 import { getSession } from "../../../lib/session";
+import { zoneInvoiceWhere } from "../../../lib/zone-scope";
 
 const ALLOWED_ROLES = ["destination_admin", "origin_admin", "super_admin"];
 
@@ -43,7 +44,12 @@ if (!session?.userId) {
     }
 
     const invoices = await db.invoice.findMany({
-      where: { containerId },
+      // Zone scope applies to origin_admin only; destination_admin & super_admin
+      // see the full container manifest (zoneInvoiceWhere returns {} for them).
+      where: {
+        containerId,
+        ...zoneInvoiceWhere({ role: session.role, zoneId: session.zoneId }),
+      },
       // Cargo only — the packing list and unstuffing scan deal in physical
       // pieces; surcharge/tax/discount are money lines, not manifest items.
       include: { items: { where: { isCharge: false } } },

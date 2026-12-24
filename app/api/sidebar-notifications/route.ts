@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { db } from "@/app/lib/db";
 import { getCurrentUserSession } from "@/app/actions/auth";
+import {
+  zoneInvoiceWhere,
+  getSessionZoneStates,
+  stateInZoneScope,
+  getZoneInvoiceIds,
+  getZoneViewScope,
+} from "@/app/lib/zone-scope";
 
 // Polled by Sidebar.tsx every 60s. Each category is its own db.count()
 // call, scoped to whatever role actually needs to see it -- an
@@ -16,21 +23,41 @@ export async function GET() {
   const role = session.role;
   const counts: Record<string, number> = {};
 
+  // Zone scope for the badge counts. Mirrors the scoping on the Pickups /
+  // Vehicles / Payments pages so the badges match what those pages show —
+  // including a super_admin's chosen zone from the "Viewing" switcher (cookie).
+  // The role gates below still use the real session role, not this lens.
+  const scope = await getZoneViewScope();
+
   // Pickups: freshly-booked invoices not yet dispatched -- the exact same
   // status PickupsTableClient's default "Ready" tab already filters to.
   if (role === "origin_admin" || role === "super_admin") {
     counts.pickups = await db.invoice.count({
-      where: { status: "Ready For Pickup" },
+      where: { status: "Ready For Pickup", ...zoneInvoiceWhere(scope) },
     });
   }
 
-  // Vehicles: brand new quote requests, not yet contacted or quoted --
-  // the exact same status VehicleQuotesTableClient's default "New" tab
-  // already filters to.
+  // Vehicles: brand new quote requests, not yet contacted or quoted -- the
+  // exact same status VehicleQuotesTableClient's default "New" tab filters to.
+  // Vehicle requests store a free-form pickup state (no zoneId), so scope by
+  // the zone's states like the Vehicles page does.
   if (role === "origin_admin" || role === "super_admin") {
-    counts.vehicles = await db.vehicleQuoteRequest.count({
-      where: { status: "new" },
-    });
+    const states = await getSessionZoneStates(scope); // null = all
+    if (states === null) {
+      counts.vehicles = await db.vehicleQuoteRequest.count({
+        where: { status: "new" },
+      });
+    } else if (states.length === 0) {
+      counts.vehicles = 0;
+    } else {
+      const rows = await db.vehicleQuoteRequest.findMany({
+        where: { status: "new" },
+        select: { pickupState: true },
+      });
+      counts.vehicles = rows.filter((r) =>
+        stateInZoneScope(r.pickupState, states),
+      ).length;
+    }
   }
 
   // Payments: counted against THIS admin's own paymentsLastViewedAt, so
@@ -48,8 +75,14 @@ export async function GET() {
       adminProfile?.paymentsLastViewedAt ??
       new Date(Date.now() - 24 * 60 * 60 * 1000);
 
+    // payments has no invoice relation, so scope by invoice ids in the zone
+    // (null = unscoped super_admin → no id filter).
+    const zoneInvoiceIds = await getZoneInvoiceIds(scope);
     counts.payments = await db.payments.count({
-      where: { createdAt: { gt: since } },
+      where: {
+        createdAt: { gt: since },
+        ...(zoneInvoiceIds !== null ? { invoiceId: { in: zoneInvoiceIds } } : {}),
+      },
     });
   }
 

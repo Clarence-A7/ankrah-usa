@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/app/lib/db";
 import { getCurrentUserSession } from "@/app/actions/auth";
+import { zoneForState, zoneById, buildZoneInvoiceNumber } from "@/app/lib/zone-of-state";
 import Stripe from "stripe";
 import nodemailer from "nodemailer";
 import fs from "fs";
@@ -76,10 +77,16 @@ export async function POST(request: NextRequest) {
   }
 
   const cleanState = vehicleRequest.pickupState || "US";
-  const statePrefix =
-    cleanState.length >= 2 ? cleanState.slice(0, 2).toUpperCase() : "US";
-  // Same convention as pickup.php: state prefix + random 5-digit number.
-  const invoiceNumber = `${statePrefix}${Math.floor(10000 + Math.random() * 90000)}`;
+  // Zone-based invoice number: `{zoneNumber}A{5 digits}` (e.g. "1A35463"). The
+  // consolidation zone is the hub the customer chose to drop the vehicle at;
+  // legacy requests with no chosen hub fall back to the zone that owns the
+  // pickup state, then to the legacy state prefix. The resolved zoneId rides
+  // along in the Stripe metadata so confirm-vehicle-payment.php can stamp it on
+  // the invoice.
+  const vehicleZone =
+    (await zoneById(vehicleRequest.dropOffZoneId)) ?? (await zoneForState(cleanState));
+  const invoiceNumber = buildZoneInvoiceNumber(vehicleZone, cleanState);
+  const zoneId = vehicleZone?.id ?? "";
   const vehicleDescription =
     `${vehicleRequest.vehicleYear} ${vehicleRequest.vehicleMake} ${vehicleRequest.vehicleModel}`.trim();
 
@@ -161,6 +168,7 @@ export async function POST(request: NextRequest) {
         source: "vehicle_quote",
         vehicleQuoteRefNum: vehicleRequest!.referenceNumber,
         invoiceNumber,
+        zoneId,
         paymentPlan: plan,
         quotedTotal: String(quotedAmount),
         amountDue: String(quotedAmount),

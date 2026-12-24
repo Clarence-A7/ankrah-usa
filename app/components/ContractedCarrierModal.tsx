@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import {
   dispatchContractedCarrier,
   reassignCarrierDispatch,
+  listActiveDropoffFacilities,
   type CarrierDetailsInput,
 } from "../actions/carrier-dispatch";
 import { getAvailableDrivers, type DriverOption } from "../actions/pickup";
@@ -77,6 +78,7 @@ const emptyForm = {
   coiPolicyNumber: "",
   coiExpiry: "",
   agreedAmount: "",
+  facilityId: "",
 };
 
 export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDone }: Props) {
@@ -97,6 +99,10 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
   const [target, setTarget] = useState<"carrier" | "employee">("carrier");
   const [drivers, setDrivers] = useState<DriverOption[]>([]);
   const [selectedStaffId, setSelectedStaffId] = useState("");
+  // Saved drop-off facilities the run can be assigned to (required for a carrier).
+  const [facilities, setFacilities] = useState<
+    Array<{ id: string; name: string; address: string }>
+  >([]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,6 +116,9 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
     setCopied(false);
     setTarget("carrier");
     setSelectedStaffId("");
+    listActiveDropoffFacilities()
+      .then(setFacilities)
+      .catch(() => setFacilities([]));
     if (mode === "reassign") {
       getAvailableDrivers()
         .then(setDrivers)
@@ -179,6 +188,14 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
       setError("A driver photo is required — the customer uses it to confirm the right person.");
       return;
     }
+    if (!form.facilityId) {
+      setError(
+        facilities.length === 0
+          ? "Add a drop-off facility in Settings → Contracted Carriers before dispatching."
+          : "Select a drop-off facility for this run.",
+      );
+      return;
+    }
 
     const details: CarrierDetailsInput = {
       carrierCompany: form.carrierCompany.trim(),
@@ -199,6 +216,7 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
       coiPolicyNumber: form.coiPolicyNumber.trim(),
       coiExpiry: form.coiExpiry.trim(),
       agreedAmount: form.agreedAmount.trim() === "" ? null : Number(form.agreedAmount),
+      facilityId: form.facilityId,
     };
 
     setSubmitting(true);
@@ -370,6 +388,35 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
               </div>
             ) : (
               <>
+                <div style={{ marginBottom: "0.75rem" }}>
+                  <label style={labelStyle}>Drop-off facility *</label>
+                  {facilities.length === 0 ? (
+                    <div style={{ fontSize: "0.82rem", color: "#b45309", background: "#fffbeb", border: "1px solid #fde68a", borderRadius: 6, padding: "0.5rem 0.7rem" }}>
+                      No drop-off facilities configured yet. Add one in Settings → Contracted
+                      Carriers before dispatching a run.
+                    </div>
+                  ) : (
+                    <select
+                      style={inputStyle}
+                      value={form.facilityId}
+                      onChange={(e) => set("facilityId", e.target.value)}
+                    >
+                      <option value="" disabled>
+                        Select a facility
+                      </option>
+                      {facilities.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name}
+                          {f.address ? ` — ${f.address}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <p style={{ fontSize: "0.75rem", color: "#94a3b8", margin: "0.25rem 0 0" }}>
+                    Where the carrier must deliver the collected run.
+                  </p>
+                </div>
+
                 <div style={{ display: "flex", gap: "0.75rem", marginBottom: "0.75rem" }}>
                   <div style={{ flex: 1 }}>
                     <label style={labelStyle}>Carrier company (optional)</label>
@@ -396,6 +443,8 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
                     <label style={labelStyle}>Driver name *</label>
                     <input
                       style={inputStyle}
+                      name="carrierDriverName"
+                      autoComplete="off"
                       value={form.driverName}
                       onChange={(e) => set("driverName", e.target.value)}
                     />
@@ -404,6 +453,9 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
                     <label style={labelStyle}>Driver phone *</label>
                     <input
                       style={inputStyle}
+                      name="carrierDriverPhone"
+                      autoComplete="off"
+                      inputMode="tel"
                       value={form.driverPhone}
                       onChange={(e) => set("driverPhone", e.target.value)}
                     />
@@ -415,6 +467,8 @@ export function ContractedCarrierModal({ isOpen, invoiceIds, mode, onClose, onDo
                   <input
                     style={inputStyle}
                     type="email"
+                    name="carrierDriverEmail"
+                    autoComplete="off"
                     value={form.driverEmail}
                     onChange={(e) => set("driverEmail", e.target.value)}
                   />

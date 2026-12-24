@@ -1,14 +1,17 @@
 import React from "react";
 import { db } from "../../../../lib/db";
 import { getCurrentUserSession } from "@/app/actions/auth";
+import { zoneInvoiceWhere, getZoneViewScope, type ZoneScopeInput } from "@/app/lib/zone-scope";
 import styles from "../../../styles/dashboard.module.css";
 import PickupsTableClient from "./PickupsTableClient";
 
 const prisma = db;
 
-async function getInvoicesManifest() {
+async function getInvoicesManifest(session: ZoneScopeInput) {
   try {
     const invoices = await prisma.invoice.findMany({
+      // Zone scope: an origin_admin sees only their zone; super_admin sees all.
+      where: { ...zoneInvoiceWhere(session) },
       // Cargo only — surcharge/tax/discount are money, not manifest items.
       include: {
         items: { where: { isCharge: false } },
@@ -130,7 +133,9 @@ export default async function PickupsDashboardPage() {
     );
   }
 
-  const invoicesData = await getInvoicesManifest();
+  // Zone scope: origin_admin → their own zone; super_admin → all, or the one
+  // zone they picked in the "Viewing" switcher.
+  const invoicesData = await getInvoicesManifest(await getZoneViewScope());
 
   return (
     <div className={styles.container}>

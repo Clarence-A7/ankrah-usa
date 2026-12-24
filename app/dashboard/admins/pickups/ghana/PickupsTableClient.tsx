@@ -115,11 +115,13 @@ type StatusKey = (typeof STATUS_TABS)[number]["key"];
 interface ReceiveTarget {
   id: string;
   invoiceNumber: string;
+  items: { id: string; itemType: string; quantity: number }[];
 }
 
 interface QRTarget {
+  // The label set is loaded (and frozen on first access) by invoice number in
+  // PrintInvoiceQRModal, so the item list no longer needs to travel with it.
   invoiceNumber: string;
-  items: { id: string; itemType: string; quantity: number }[];
 }
 
 export default function PickupsTableClient({
@@ -346,13 +348,19 @@ export default function PickupsTableClient({
   };
 
   const handleMarkReceived = (row: any) => {
-    setReceiveTargets([{ id: row.id, invoiceNumber: row.invoiceNumber }]);
+    setReceiveTargets([
+      { id: row.id, invoiceNumber: row.invoiceNumber, items: row.items || [] },
+    ]);
   };
 
   const handleBulkMarkReceived = () => {
     const targets = filteredData
       .filter((row) => selectedIds.includes(row.id))
-      .map((row) => ({ id: row.id, invoiceNumber: row.invoiceNumber }));
+      .map((row) => ({
+        id: row.id,
+        invoiceNumber: row.invoiceNumber,
+        items: row.items || [],
+      }));
     setReceiveTargets(targets);
   };
 
@@ -369,18 +377,13 @@ export default function PickupsTableClient({
   };
 
   const handlePrintLabel = (row: any) => {
-    setQrPrintTargets([
-      { invoiceNumber: row.invoiceNumber, items: row.items || [] },
-    ]);
+    setQrPrintTargets([{ invoiceNumber: row.invoiceNumber }]);
   };
 
   const handleBulkPrintLabels = () => {
     const targets = filteredData
       .filter((row) => selectedIds.includes(row.id))
-      .map((row) => ({
-        invoiceNumber: row.invoiceNumber,
-        items: row.items || [],
-      }));
+      .map((row) => ({ invoiceNumber: row.invoiceNumber }));
     setQrPrintTargets(targets);
   };
 
@@ -838,7 +841,9 @@ export default function PickupsTableClient({
             )}
 
           <input
-            type="text"
+            type="search"
+            name="pickupSearch"
+            autoComplete="off"
             placeholder="Search by invoice #, consigner, or phone"
             className={styles.searchInput}
             value={searchTerm}

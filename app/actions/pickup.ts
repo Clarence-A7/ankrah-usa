@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { db } from "../lib/db";
 import { getSession } from "../lib/session"; // adjust path to your session utils
+import { assertInvoiceZoneAccess } from "../lib/zone-scope";
 import { sendDispatchManifest } from "../lib/dispatch-manifest";
 
 export interface DriverOption {
@@ -82,6 +83,13 @@ export async function dispatchInvoices(
   const staffParsed = StaffIdSchema.safeParse(staffId);
   if (!invParsed.success || !staffParsed.success) {
     return { success: false, error: "Invalid invoice numbers or driver ID." };
+  }
+
+  // 2b. Zone scope: a zone-scoped origin_admin may only dispatch their own
+  //     zone's invoices (super_admin dispatches any).
+  const zoneCheck = await assertInvoiceZoneAccess(invParsed.data, "id");
+  if (!zoneCheck.ok) {
+    return { success: false, error: zoneCheck.error };
   }
 
   // 3. The staffId must belong to a real o_driver — never trust the
@@ -241,6 +249,11 @@ export async function schedulePickup(
     });
     if (!invoice) {
       return { success: false, error: "Order not found." };
+    }
+    // Zone scope: a zone-scoped origin_admin may only schedule their own zone.
+    const zoneCheck = await assertInvoiceZoneAccess([invoice.id], "id");
+    if (!zoneCheck.ok) {
+      return { success: false, error: zoneCheck.error };
     }
     if (!SCHEDULABLE_STATUSES.includes(invoice.status)) {
       return { success: false, error: "This order is not awaiting pickup." };

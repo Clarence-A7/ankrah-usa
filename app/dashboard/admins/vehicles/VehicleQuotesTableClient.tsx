@@ -77,11 +77,13 @@ type StatusKey = (typeof STATUS_TABS)[number]["key"];
 interface ReceiveTarget {
   id: string;
   invoiceNumber: string;
+  items: { id: string; itemType: string; quantity: number }[];
 }
 
 interface QRTarget {
+  // The label set is loaded (and frozen on first access) by invoice number in
+  // PrintInvoiceQRModal, so the item list no longer needs to travel with it.
   invoiceNumber: string;
-  items: { id: string; itemType: string; quantity: number }[];
 }
 
 export default function VehicleQuotesTableClient({
@@ -167,7 +169,11 @@ export default function VehicleQuotesTableClient({
   const handleMarkReceived = (row: any) => {
     if (!row.linkedInvoiceId || !row.bookedInvoiceNumber) return;
     setReceiveTargets([
-      { id: row.linkedInvoiceId, invoiceNumber: row.bookedInvoiceNumber },
+      {
+        id: row.linkedInvoiceId,
+        invoiceNumber: row.bookedInvoiceNumber,
+        items: row.linkedInvoiceItems || [],
+      },
     ]);
   };
 
@@ -178,12 +184,7 @@ export default function VehicleQuotesTableClient({
 
   const handlePrintLabel = (row: any) => {
     if (!row.bookedInvoiceNumber) return;
-    setQrPrintTargets([
-      {
-        invoiceNumber: row.bookedInvoiceNumber,
-        items: row.linkedInvoiceItems || [],
-      },
-    ]);
+    setQrPrintTargets([{ invoiceNumber: row.bookedInvoiceNumber }]);
   };
 
   const columns = [

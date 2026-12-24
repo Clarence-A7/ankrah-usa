@@ -9,9 +9,16 @@ export async function createSession(
   userId: string,
   email: string,
   role: string,
-  staffId?: string | null
+  staffId?: string | null,
+  zoneId?: string | null
 ) {
-  const token = await new SignJWT({ userId, email, role, staffId: staffId ?? null })
+  const token = await new SignJWT({
+    userId,
+    email,
+    role,
+    staffId: staffId ?? null,
+    zoneId: zoneId ?? null,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DURATION_SECONDS}s`)
@@ -41,6 +48,7 @@ export async function getSession() {
       email: string;
       role: string;
       staffId: string | null;
+      zoneId: string | null;
     };
   } catch (error) {
     console.error("getSession: token verification failed:", error);

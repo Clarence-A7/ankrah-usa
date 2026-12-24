@@ -10,7 +10,9 @@ export default async function CustomersPage() {
     redirect("/login");
   }
 
-  if (session.role !== "origin_admin" && session.role !== "super_admin") {
+  // Customers are company-wide (People) — super-admin only; zone admins are
+  // scoped to shipment operations, not the customer book.
+  if (session.role !== "super_admin") {
     redirect("/unauthorized");
   }
 

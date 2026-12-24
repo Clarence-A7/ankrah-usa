@@ -17,6 +17,9 @@ import {
 } from "../lib/carrier";
 import { sendCarrierOtpEmail } from "../lib/carrier-mail";
 import { compareRunFarthestFirst, maskConsignerName } from "../lib/pickup-run";
+import { appBaseUrl } from "../lib/carrier";
+import { matchSelfies, type FaceVerdict } from "../lib/verify";
+import { applyCollectDecision, cleanCoord } from "../lib/carrier-collect";
 
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_OTP_ATTEMPTS = 6;
@@ -24,18 +27,24 @@ const READY = "Ready For Pickup";
 const PENDING = "Pending Pickup";
 const COLLECTED = "Collected";
 
-type DeadReason = "invalid" | "declined" | "completed" | "expired" | "revoked";
+type DeadReason =
+  | "invalid"
+  | "declined"
+  | "completed"
+  | "expired"
+  | "revoked"
+  | "delivered";
 
 export interface CarrierRunState {
-  step: "otp" | "agreement" | "identity" | "run" | "dead";
+  step: "otp" | "agreement" | "identity" | "run" | "dropoff" | "dead";
   deadReason?: DeadReason;
   driverName?: string;
   carrierCompany?: string | null;
   emailMasked?: string;
-  reverifyMinutes?: number;
-  selfieStale?: boolean;
   agreement?: { text: string; version: string; amount: number | null };
   summary?: { count: number; areas: string[] };
+  // Set on the "dropoff" step: where the collected run must be delivered.
+  dropoff?: { name: string; address: string };
   pickups?: Array<{
     id: string;
     invoiceNumber: string;
@@ -47,6 +56,9 @@ export interface CarrierRunState {
     zip: string | null;
     status: string;
     items: Array<{ itemType: string; quantity: number }>;
+    // Per-collect face-verification state (see collectCarrierPickup):
+    held?: boolean; // the face match failed repeatedly — blocked awaiting admin approval
+    overrideReady?: boolean; // an admin approved this pickup — the driver may now collect
   }>;
 }
 
@@ -74,25 +86,15 @@ async function isVerified(dispatchId: string): Promise<boolean> {
   return did === dispatchId;
 }
 
-function selfieIsStale(lastSelfieAt: Date | null, reverifyMinutes: number): boolean {
-  if (!lastSelfieAt) return true;
-  return Date.now() - lastSelfieAt.getTime() > reverifyMinutes * 60_000;
-}
-
 const dataUrlOk = (s: unknown): s is string =>
   typeof s === "string" && /^data:image\/(png|jpe?g|webp);base64,/.test(s) && s.length < 8_000_000;
-
-function cleanCoord(v: unknown): number | null {
-  const n = typeof v === "number" ? v : Number(v);
-  return Number.isFinite(n) ? n : null;
-}
 
 // ── Page state ───────────────────────────────────────────────────────────────
 export async function getCarrierRunState(token: string): Promise<CarrierRunState> {
   const dispatch = await resolveDispatchByToken(token);
   if (!dispatch) return { step: "dead", deadReason: "invalid" };
 
-  if (["declined", "completed", "revoked"].includes(dispatch.status)) {
+  if (["declined", "completed", "revoked", "delivered"].includes(dispatch.status)) {
     return { step: "dead", deadReason: dispatch.status as DeadReason };
   }
   if (!isDispatchLive(dispatch)) return { step: "dead", deadReason: "expired" };
@@ -130,7 +132,7 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
   }
 
   if (!dispatch.licensePhotoUrl) {
-    return { step: "identity", ...base, reverifyMinutes: config.reverifyMinutes };
+    return { step: "identity", ...base };
   }
 
   const invoices = await db.invoice.findMany({
@@ -138,14 +140,27 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
     include: { items: { select: { itemType: true, quantity: true, isCharge: true } } },
   });
 
+  // All pickups collected (and there was at least one) → the final drop-off step:
+  // deliver the run to the facility and capture a POD. The driver's delivery is a
+  // CLAIM; the run only truly completes when an admin confirms receipt per item.
+  const pendingCount = invoices.filter((i) => i.status === PENDING).length;
+  if (invoices.length > 0 && pendingCount === 0 && !dispatch.deliveredAt) {
+    return {
+      step: "dropoff",
+      ...base,
+      dropoff: {
+        name: dispatch.dropoffName ?? "the Ankrah F&L facility",
+        address: dispatch.dropoffAddress ?? "",
+      },
+    };
+  }
+
   // Shared run ordering: farthest-from-hub first (see app/lib/pickup-run.ts).
   invoices.sort(compareRunFarthestFirst);
 
   return {
     step: "run",
     ...base,
-    reverifyMinutes: config.reverifyMinutes,
-    selfieStale: selfieIsStale(dispatch.lastSelfieAt, config.reverifyMinutes),
     pickups: invoices.map((i) => ({
       id: i.id,
       invoiceNumber: i.invoiceNumber,
@@ -159,6 +174,8 @@ export async function getCarrierRunState(token: string): Promise<CarrierRunState
       items: i.items
         .filter((it) => !it.isCharge)
         .map((it) => ({ itemType: it.itemType, quantity: it.quantity })),
+      held: dispatch.heldInvoiceId === i.id,
+      overrideReady: dispatch.overrideInvoiceId === i.id,
     })),
   };
 }
@@ -303,7 +320,9 @@ export async function respondToAgreement(
   }
 }
 
-// ── Identity (first collect) + selfie re-verify ──────────────────────────────
+// ── Enrolment (once, before the run) ─────────────────────────────────────────
+// Captures the reference selfie + licence. The selfie stored here (kind
+// "selfie", no invoiceId) is the baseline every arrival selfie is matched to.
 export async function submitCarrierIdentity(
   token: string,
   payload: { selfie: string; license: string; lat?: number; lng?: number; locationDenied?: boolean },
@@ -348,15 +367,140 @@ export async function submitCarrierIdentity(
   }
 }
 
-export async function submitCarrierSelfie(
+// Notify the dispatching admin that a pickup is blocked on a failed face match
+// and needs their approval. Best-effort — never throws.
+async function notifyHold(
+  dispatch: { id: string; createdById: string; driverName: string },
+  invoiceNumber: string,
+): Promise<void> {
+  try {
+    const admin = await db.user.findUnique({
+      where: { id: dispatch.createdById },
+      select: { email: true, name: true },
+    });
+    if (!admin?.email) return;
+    await sendMail({
+      to: admin.email,
+      subject: `Pickup needs approval — ${dispatch.driverName} (${invoiceNumber})`,
+      bodyHtml: `<p>Hi ${escapeHtml(admin.name ?? "")},</p>
+        <p>The driver <strong>${escapeHtml(dispatch.driverName)}</strong> could not be matched to their enrolment selfie at pickup <strong>${escapeHtml(invoiceNumber)}</strong>, so the collection is on hold.</p>
+        <p>Review the enrolment and arrival selfies and approve or reassign it in the Contracted Carriers dashboard:</p>
+        <p><a href="${appBaseUrl()}/dashboard/admins/carriers">Open Contracted Carriers</a></p>`,
+    });
+  } catch (e) {
+    console.error("notifyHold email failed:", e);
+  }
+}
+
+// ── Collect a pickup (gated by a fresh arrival selfie face match) ────────────
+// Every collect requires a live selfie taken at the address. It is matched
+// against the enrolment selfie: a clear match collects; mismatch/uncertain is
+// retried a few times then held for admin approval; a service error fails open
+// (collects, flagged) so our own outage never strands a driver at the door.
+// The DB effects live in app/lib/carrier-collect.ts (applyCollectDecision) so
+// they can be tested without a request context; this wrapper does auth, the
+// face-match call, and the admin email on a new hold.
+export async function collectCarrierPickup(
   token: string,
-  payload: { selfie: string; lat?: number; lng?: number; locationDenied?: boolean },
-): Promise<{ ok: boolean; error?: string }> {
+  invoiceId: string,
+  payload: { selfie?: string; lat?: number; lng?: number; locationDenied?: boolean },
+): Promise<{
+  ok: boolean;
+  error?: string;
+  retry?: boolean;
+  attemptsLeft?: number;
+  held?: boolean;
+  verdict?: FaceVerdict;
+}> {
   const dispatch = await resolveDispatchByToken(token);
   if (!dispatch || !isDispatchLive(dispatch)) return { ok: false, error: "This link is no longer valid." };
   if (!(await isVerified(dispatch.id))) return { ok: false, error: "Verify the emailed code first." };
-  if (dispatch.agreementStatus !== "accepted") return { ok: false, error: "Accept the agreement first." };
-  if (!dataUrlOk(payload.selfie)) return { ok: false, error: "A clear selfie is required." };
+  if (dispatch.agreementStatus !== "accepted" || !dispatch.licensePhotoUrl) {
+    return { ok: false, error: "Complete identity verification first." };
+  }
+  if (!dataUrlOk(payload.selfie)) {
+    return { ok: false, error: "A fresh selfie is required to collect this pickup." };
+  }
+  const selfie = payload.selfie;
+  const geo = { selfie, lat: payload.lat, lng: payload.lng, locationDenied: payload.locationDenied };
+  const now = new Date();
+
+  // The invoice must still be an open pickup on this dispatch.
+  const inv = await db.invoice.findFirst({
+    where: { id: invoiceId, carrierDispatchId: dispatch.id, status: PENDING },
+    select: { id: true, invoiceNumber: true },
+  });
+  if (!inv) return { ok: false, error: "This pickup isn't available to collect." };
+
+  try {
+    // Admin override: approved despite a failed match — collect, no re-match.
+    if (dispatch.overrideInvoiceId === inv.id) {
+      const r = await applyCollectDecision(db, dispatch, inv.id, geo, { kind: "override" }, now);
+      return { ok: true, verdict: r.verdict };
+    }
+
+    // Match the arrival selfie against the enrolment selfie (network call — kept
+    // out of any DB transaction). Falls back to the dispatch headshot if the
+    // enrolment selfie row is somehow missing.
+    const reference = await db.pickupVerification.findFirst({
+      where: { carrierDispatchId: dispatch.id, kind: "selfie", invoiceId: null, photo: { not: null } },
+      orderBy: { capturedAt: "asc" },
+      select: { photo: true },
+    });
+    const refPhoto = reference?.photo ?? dispatch.driverPhotoUrl;
+    const match = await matchSelfies(refPhoto, selfie);
+
+    const result = await applyCollectDecision(
+      db,
+      dispatch,
+      inv.id,
+      geo,
+      { kind: "match", verdict: match.verdict, rationale: match.rationale },
+      now,
+    );
+
+    if (result.outcome === "collected") return { ok: true, verdict: result.verdict };
+    if (result.outcome === "held") {
+      if (result.firstHold) await notifyHold(dispatch, inv.invoiceNumber);
+      return { ok: false, held: true, verdict: result.verdict };
+    }
+    return { ok: false, retry: true, attemptsLeft: result.attemptsLeft, verdict: result.verdict };
+  } catch (e) {
+    console.error("collectCarrierPickup failed:", e);
+    return { ok: false, error: "Couldn't record the collection. Please try again." };
+  }
+}
+
+// ── Deliver to facility (the driver's drop-off CLAIM) ─────────────────────────
+// After every pickup is collected, the driver delivers the run to the dispatch's
+// drop-off facility and captures a POD photo. This records the claim (POD +
+// timestamp + best-effort location) and marks the link "delivered" — it does NOT
+// complete the run or clear the carrier for payment. That happens only when an
+// admin confirms receipt per item (Mark as Received). Location is best-effort and
+// never gates the button.
+export async function confirmCarrierDelivery(
+  token: string,
+  payload: { pod?: string; lat?: number; lng?: number; locationDenied?: boolean },
+): Promise<{ ok: boolean; error?: string }> {
+  const dispatch = await resolveDispatchByToken(token);
+  if (!dispatch) return { ok: false, error: "This link is no longer valid." };
+  if (dispatch.deliveredAt) return { ok: true }; // idempotent — already delivered
+  if (!isDispatchLive(dispatch)) return { ok: false, error: "This link is no longer valid." };
+  if (!(await isVerified(dispatch.id))) return { ok: false, error: "Verify the emailed code first." };
+  if (dispatch.agreementStatus !== "accepted" || !dispatch.licensePhotoUrl) {
+    return { ok: false, error: "Complete identity verification first." };
+  }
+  if (!dataUrlOk(payload.pod)) {
+    return { ok: false, error: "A clear drop-off photo is required." };
+  }
+
+  // Every pickup must be collected before the run can be delivered.
+  const stillPending = await db.invoice.count({
+    where: { carrierDispatchId: dispatch.id, status: PENDING },
+  });
+  if (stillPending > 0) {
+    return { ok: false, error: "Collect every pickup before delivering the run." };
+  }
 
   const now = new Date();
   try {
@@ -365,84 +509,27 @@ export async function submitCarrierSelfie(
         data: {
           id: crypto.randomUUID(),
           carrierDispatchId: dispatch.id,
-          kind: "selfie",
-          photo: payload.selfie,
+          kind: "dropoff_pod",
+          photo: payload.pod,
           lat: cleanCoord(payload.lat),
           lng: cleanCoord(payload.lng),
           locationDenied: payload.locationDenied ? true : false,
           capturedAt: now,
         },
       }),
-      db.carrierDispatch.update({ where: { id: dispatch.id }, data: { lastSelfieAt: now } }),
+      db.carrierDispatch.update({
+        where: { id: dispatch.id },
+        data: {
+          status: "delivered",
+          deliveredAt: now,
+          deliveryLat: cleanCoord(payload.lat),
+          deliveryLng: cleanCoord(payload.lng),
+        },
+      }),
     ]);
     return { ok: true };
   } catch (e) {
-    console.error("submitCarrierSelfie failed:", e);
-    return { ok: false, error: "Couldn't save your selfie. Please try again." };
-  }
-}
-
-// ── Collect a pickup ─────────────────────────────────────────────────────────
-export async function collectCarrierPickup(
-  token: string,
-  invoiceId: string,
-  geo: { lat?: number; lng?: number; locationDenied?: boolean },
-): Promise<{ ok: boolean; error?: string; needSelfie?: boolean }> {
-  const dispatch = await resolveDispatchByToken(token);
-  if (!dispatch || !isDispatchLive(dispatch)) return { ok: false, error: "This link is no longer valid." };
-  if (!(await isVerified(dispatch.id))) return { ok: false, error: "Verify the emailed code first." };
-  if (dispatch.agreementStatus !== "accepted" || !dispatch.licensePhotoUrl) {
-    return { ok: false, error: "Complete identity verification first." };
-  }
-
-  const config = await getCarrierConfig();
-  if (selfieIsStale(dispatch.lastSelfieAt, config.reverifyMinutes)) {
-    return { ok: false, needSelfie: true, error: "Please take a fresh selfie before this pickup." };
-  }
-
-  const now = new Date();
-  try {
-    const result = await db.$transaction(async (tx) => {
-      const inv = await tx.invoice.findFirst({
-        where: { id: invoiceId, carrierDispatchId: dispatch.id, status: PENDING },
-        select: { id: true },
-      });
-      if (!inv) return { ok: false as const, error: "This pickup isn't available to collect." };
-
-      await tx.pickupVerification.create({
-        data: {
-          id: crypto.randomUUID(),
-          carrierDispatchId: dispatch.id,
-          invoiceId: inv.id,
-          kind: "collect_location",
-          lat: cleanCoord(geo.lat),
-          lng: cleanCoord(geo.lng),
-          locationDenied: geo.locationDenied ? true : false,
-          capturedAt: now,
-        },
-      });
-      await tx.invoice.update({ where: { id: inv.id }, data: { status: COLLECTED } });
-      await tx.statusHistory.create({
-        data: {
-          id: crypto.randomUUID(),
-          invoiceId: inv.id,
-          status: COLLECTED,
-          changedById: dispatch.createdById,
-          createdAt: now,
-        },
-      });
-
-      const remaining = await tx.invoice.count({
-        where: { carrierDispatchId: dispatch.id, status: PENDING },
-      });
-      if (remaining === 0) {
-        await tx.carrierDispatch.update({ where: { id: dispatch.id }, data: { status: "completed" } });
-      }
-      return { ok: true as const };
-    });
-    return result;
-  } catch (e) {
-    console.error("collectCarrierPickup failed:", e);
-    return { ok: false, error: "Couldn't record the collection. Please try again." };
+    console.error("confirmCarrierDelivery failed:", e);
+    return { ok: false, error: "Couldn't record the delivery. Please try again." };
   }
 }
