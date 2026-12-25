@@ -643,6 +643,29 @@ model InboxMessage {
   @@map("inbox_messages")
 }
 
+// Super-admin-authored posts shown on the registered-customer portal's
+// post-login "Updates" feed (news, promos, photos, tips). Managed in the
+// dashboard (app/dashboard/admins/news); read by the PHP portal via
+// api/get_feed.php. Images are stored inline as compressed base64 data URLs
+// (same approach as delivery_proofs) so there is no cross-stack file transfer.
+model FeedPost {
+  id          String   @id @default(uuid())
+  type        String   @default("news") @db.VarChar(16) // news | promo | photo | tip
+  title       String   @db.VarChar(200)
+  body        String?  @db.Text
+  image       String?  @db.MediumText // optional base64 data URL
+  linkUrl     String?  @db.VarChar(500)
+  linkLabel   String?  @db.VarChar(60)
+  pinned      Boolean  @default(false)
+  published   Boolean  @default(true)
+  createdById String?  @db.VarChar(50)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([published, createdAt], map: "idx_feed_pub_created")
+  @@map("feed_posts")
+}
+
 enum UserRole {
   super_admin
   origin_admin
