@@ -26,6 +26,7 @@ import {
   Truck,
   Activity,
   MessageSquare,
+  Megaphone,
   type LucideIcon,
 } from "lucide-react";
 import styles from "./styles/Sidebar.module.css";
@@ -349,6 +350,13 @@ export const Sidebar: React.FC = () => {
       name: "Feedback",
       icon: MessageSquare,
       href: "/dashboard/admins/feedback",
+      roles: ["super_admin"],
+      group: "system",
+    },
+    {
+      name: "Updates",
+      icon: Megaphone,
+      href: "/dashboard/admins/news",
       roles: ["super_admin"],
       group: "system",
     },
