@@ -16,7 +16,7 @@ export default async function DeliveriesPage() {
   // 1. Authentication before any DB work
   const session = await getSession();
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   // 2. Role-based authorization in the handler, not just middleware

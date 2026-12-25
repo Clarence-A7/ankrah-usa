@@ -691,11 +691,12 @@ export default function PickupsTableClient({
 
   return (
     <>
-      <div style={{ padding: "2rem" }}>
+      <div className={styles.dashboardContainer}>
         <h1
           style={{
             fontSize: "1.5rem",
-            color: "#2e63af",
+            fontWeight: 700,
+            color: "#202124",
             margin: "0 0 0.5rem 0",
           }}
         >
@@ -935,10 +936,9 @@ export default function PickupsTableClient({
             &quot; across all statuses
           </p>
         )}
-      </div>
-
-      <div className={styles.tableWrapper}>
-        <Table columns={columns} data={filteredData} />
+        <div className={styles.tableWrapper}>
+          <Table columns={columns} data={filteredData} />
+        </div>
       </div>
 
       <InvoiceDetailsModal

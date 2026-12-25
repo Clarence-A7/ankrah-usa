@@ -1,0 +1,211 @@
+/*
+ * RecentActivityFeed — plain CSS (no Tailwind dependency), brand tokens with
+ * safe fallbacks so it renders correctly regardless of the Tailwind setup.
+ * Phone-first: single column, generous tap targets, capped reading width.
+ */
+
+.page {
+  min-height: 100%;
+  padding: 1.25rem 1rem 3rem;
+  background: var(--background, #f5f7fb);
+}
+
+.container {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.eyebrow {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--muted-text, #6c7a94);
+}
+
+.title {
+  margin: 0.15rem 0 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--foreground, #202124);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.updatedAt {
+  font-size: 0.72rem;
+  color: var(--muted-text, #6c7a94);
+  white-space: nowrap;
+}
+
+/* Live counts KPI strip — a responsive grid of small cards above the feed. */
+.counts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+@media (min-width: 560px) {
+  .counts {
+    grid-template-columns: repeat(5, 1fr);
+  }
+}
+
+.countCard {
+  background: #ffffff;
+  border: 1px solid var(--separator, #e4e8f0);
+  border-left: 4px solid var(--separator, #e4e8f0);
+  border-radius: 12px;
+  padding: 0.7rem 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  box-shadow: 0 1px 2px rgba(19, 49, 92, 0.04);
+}
+
+.countNum {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--foreground, #202124);
+  font-variant-numeric: tabular-nums;
+}
+
+.countLabel {
+  font-size: 0.72rem;
+  color: var(--muted-text, #6c7a94);
+  line-height: 1.2;
+}
+
+.cBooking {
+  border-left-color: var(--color-primary, #2e63af);
+}
+
+.cStatus {
+  border-left-color: var(--color-secondary, #74d0f3);
+}
+
+.cPayment {
+  border-left-color: var(--success, #1e9e5a);
+}
+
+.cDelivery {
+  border-left-color: var(--accent, #13315c);
+}
+
+.cTransit {
+  border-left-color: #b07d2b;
+}
+
+.stateCard {
+  padding: 1.75rem 1.25rem;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid var(--separator, #e4e8f0);
+  text-align: center;
+}
+
+.stateText {
+  margin: 0 0 0.75rem;
+  color: var(--muted-text, #6c7a94);
+}
+
+.stateText:last-child {
+  margin-bottom: 0;
+}
+
+.feed {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: #ffffff;
+  border: 1px solid var(--separator, #e4e8f0);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(19, 49, 92, 0.04);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--separator, #eef1f6);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.dot {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+}
+
+.dotBooking {
+  background: var(--color-primary, #2e63af);
+}
+
+.dotStatus {
+  background: var(--color-secondary, #74d0f3);
+}
+
+.dotPayment {
+  background: var(--success, #1e9e5a);
+}
+
+.dotDelivery {
+  background: var(--accent, #13315c);
+}
+
+.rowBody {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowTitle {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--foreground, #202124);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rowMeta {
+  margin: 0.1rem 0 0;
+  font-size: 0.8rem;
+  color: var(--muted-text, #6c7a94);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.invoice {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--color-primary, #2e63af);
+}
+
+.time {
+  flex: 0 0 auto;
+  font-size: 0.72rem;
+  color: var(--muted-text, #6c7a94);
+  white-space: nowrap;
+}

@@ -7,7 +7,7 @@ export default async function CustomersPage() {
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   // Customers are company-wide (People) — super-admin only; zone admins are

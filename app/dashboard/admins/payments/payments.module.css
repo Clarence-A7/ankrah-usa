@@ -1,7 +1,5 @@
 .container {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
+  padding: 2rem;
 }
 
 .headerRow {
@@ -16,7 +14,8 @@
 .pageTitle {
   font-size: 1.5rem;
   font-weight: 700;
-  color: var(--color-primary);
+  color: #202124;
+  font-family: var(--font-heading);
   margin: 0 0 4px;
 }
 
@@ -54,6 +53,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 200px;
+  box-shadow: var(--shadow-sm);
 }
 
 .summaryLabel {
@@ -138,6 +138,7 @@
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 12px;
   overflow-x: auto;
+  box-shadow: var(--shadow-sm);
 }
 
 .table {
@@ -283,6 +284,7 @@
   padding: 18px;
   position: sticky;
   top: 24px;
+  box-shadow: var(--shadow-sm);
 }
 
 .activityHeader {

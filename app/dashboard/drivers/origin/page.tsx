@@ -14,7 +14,7 @@ export default async function OriginDriverPage() {
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   if (session.role !== "o_driver") {

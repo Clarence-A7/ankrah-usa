@@ -2,6 +2,15 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { db } from "@/app/lib/db";
 import { INVOICE_STATUSES, type InvoiceStatus } from "@/app/lib/statuses";
+import { getRecentActivity } from "@/app/lib/dashboard/activity";
+
+// Compact USD for the overview's Recent Activity line (payment events).
+const usd = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
 
 function startOfToday(): Date {
   const d = new Date();
@@ -292,7 +301,7 @@ export async function getSuperAdminMetrics(): Promise<SuperAdminMetrics> {
     outForDelivery,
     returnedToHub,
     destinationGroups,
-    recentHistory,
+    recentEvents,
     revTrend,
     delTrend,
     vehicles,
@@ -322,11 +331,7 @@ export async function getSuperAdminMetrics(): Promise<SuperAdminMetrics> {
       orderBy: { _count: { destinationCity: "desc" } },
       take: 5,
     }),
-    db.statusHistory.findMany({
-      take: 8,
-      orderBy: { createdAt: "desc" },
-      include: { invoice: { select: { invoiceNumber: true } } },
-    }),
+    getRecentActivity(8),
     revenueTrend(),
     statusTransitionTrend("Delivered"),
     getVehicleMetrics(),
@@ -373,10 +378,17 @@ export async function getSuperAdminMetrics(): Promise<SuperAdminMetrics> {
       city: g.destinationCity,
       count: g._count._all,
     })),
-    recentActivity: recentHistory.map((h) => ({
-      invoiceNumber: h.invoice.invoiceNumber,
-      status: h.status,
-      changedAt: h.createdAt.toISOString(),
+    // Unified feed (bookings, status changes, payments, deliveries) flattened
+    // into the card's existing { invoiceNumber, status, changedAt } shape so
+    // the overview renders richer activity with no component change. The full
+    // typed feed lives at /api/activity (the phone-friendly Activity page).
+    recentActivity: recentEvents.map((ev) => ({
+      invoiceNumber: ev.invoiceNumber,
+      status:
+        ev.type === "payment" && ev.amount != null
+          ? `Payment · ${usd.format(ev.amount)}`
+          : ev.title,
+      changedAt: ev.at,
     })),
   };
 }

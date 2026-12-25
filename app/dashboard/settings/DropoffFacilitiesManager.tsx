@@ -118,6 +118,7 @@ export default function DropoffFacilitiesManager({
         style={{
           border: "1px solid #e2e8f0",
           borderRadius: 12,
+          boxShadow: "var(--shadow-sm)",
           padding: "1.25rem",
           display: "flex",
           flexDirection: "column",

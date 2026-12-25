@@ -24,6 +24,7 @@ import {
   Car,
   ShieldCheck,
   Truck,
+  Activity,
   MessageSquare,
   type LucideIcon,
 } from "lucide-react";
@@ -226,6 +227,12 @@ export const Sidebar: React.FC = () => {
       icon: LayoutDashboard,
       href: "/dashboard",
       roles: ["origin_admin", "destination_admin", "super_admin"],
+    },
+    {
+      name: "Activity",
+      icon: Activity,
+      href: "/dashboard/admins/activity",
+      roles: ["super_admin"],
     },
     {
       name: "Overview",

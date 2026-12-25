@@ -130,6 +130,7 @@
   border: 1px solid var(--border-color);
   border-radius: 0.75rem;
   padding: 1.1rem;
+  box-shadow: var(--shadow-sm);
 }
 
 .summaryLabel {
@@ -165,6 +166,7 @@
   border: 1px solid var(--border-color);
   border-radius: 0.75rem;
   padding: 1.25rem;
+  box-shadow: var(--shadow-sm);
 }
 
 .panelTitle {

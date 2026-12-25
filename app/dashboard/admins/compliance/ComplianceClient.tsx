@@ -19,6 +19,7 @@ const card: CSSProperties = {
   borderRadius: 12,
   padding: "20px 22px",
   marginBottom: "2rem",
+  boxShadow: "var(--shadow-sm)",
 };
 const subtitle: CSSProperties = {
   fontSize: 14,
@@ -171,7 +172,7 @@ export default function ComplianceClient({
   };
 
   return (
-    <div style={{ maxWidth: 1400, margin: "0 auto", padding: "2rem" }}>
+    <div style={{ padding: "2rem" }}>
       <header style={{ marginBottom: 28 }}>
         <h1 style={pageTitle}>Compliance</h1>
         <p style={{ margin: "6px 0 0", fontSize: 14, color: "var(--muted-text)" }}>Sanctions screening review, high-value ID checks, and business (KYB) verification.</p>

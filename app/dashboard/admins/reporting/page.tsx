@@ -27,7 +27,7 @@ export default async function ReportingPage({
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
 
   if (session.role !== "super_admin" && session.role !== "origin_admin") {

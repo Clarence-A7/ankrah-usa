@@ -10,7 +10,7 @@ export default async function PricingPage() {
   const session = await getSession();
 
   if (!session?.userId) {
-    redirect("/login");
+    redirect("/");
   }
   if (session.role !== "super_admin") {
     redirect("/unauthorized");

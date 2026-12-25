@@ -29,6 +29,27 @@ model User {
   @@map("users")
 }
 
+// A revocable, read-only bearer token that lets an off-session client (an
+// iOS Scriptable Home Screen widget) read the super-admin activity COUNTS
+// endpoint (/api/activity/counts) — never the detailed feed, never any
+// mutation. The raw token is shown once at creation and only its SHA-256 is
+// stored. The counts endpoint re-checks the owner's role on every call, so a
+// demoted or removed owner's token stops working; a leaked token is killed by
+// revoking it here. No FK relation on userId (matches the loose id-reference
+// style used across the schema).
+model ActivityCountToken {
+  id         String    @id @default(uuid())
+  userId     String    @db.VarChar(191)
+  tokenHash  String    @unique @db.VarChar(64)
+  label      String    @db.VarChar(80)
+  createdAt  DateTime  @default(now())
+  lastUsedAt DateTime?
+  revokedAt  DateTime?
+
+  @@index([userId], map: "idx_act_tokens_userId")
+  @@map("activity_count_tokens")
+}
+
 model Container {
   id              String           @id
   size            Int

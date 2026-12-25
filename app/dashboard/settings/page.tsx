@@ -12,8 +12,10 @@ import {
   getDropoffFacilitiesForAdmin,
 } from "@/app/actions/settings";
 import { listDiscountCodes } from "@/app/actions/discount-codes";
+import { listActivityTokens } from "@/app/actions/activity-tokens";
 import { listMailboxes } from "@/app/actions/mailboxes";
 import ZonesManager from "./ZonesManager";
+import WidgetTokenManager from "./WidgetTokenManager";
 import MailboxesManager from "./MailboxesManager";
 import HubManager from "./HubManager";
 import TaxManager from "./TaxManager";
@@ -45,7 +47,7 @@ export default async function SettingsPage() {
     );
   }
 
-  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier, facilities, mailboxes] =
+  const [zones, hub, tax, discount, split, commercial, discountCodes, carrier, facilities, mailboxes, widgetTokens] =
     await Promise.all([
       getZones(),
       getCompanyHub(),
@@ -57,6 +59,7 @@ export default async function SettingsPage() {
       getCarrierSettings(),
       getDropoffFacilitiesForAdmin(),
       listMailboxes(),
+      listActivityTokens(),
     ]);
 
   return (
@@ -71,6 +74,7 @@ export default async function SettingsPage() {
       <DiscountCodesManager initialCodes={discountCodes} />
       <MailboxesManager initialMailboxes={mailboxes} />
       <ZonesManager initialZones={zones} />
+      <WidgetTokenManager initialTokens={widgetTokens} />
     </div>
   );
 }
