@@ -143,6 +143,7 @@ model Invoice {
   items                 ManifestItem[]
   statusHistory         StatusHistory[]
   deliveryProof         DeliveryProof?
+  review                Review?
   screeningResults      ScreeningResult[]
   carrierDispatch       CarrierDispatch?  @relation(fields: [carrierDispatchId], references: [id])
   labelSet              InvoiceLabelSet?
@@ -575,6 +576,71 @@ model PickupVerification {
   @@index([carrierDispatchId], map: "idx_pickupverif_dispatch")
   @@index([invoiceId], map: "idx_pickupverif_invoice")
   @@map("pickup_verifications")
+}
+
+// Customer delivery reviews — one per invoice. Captured either from the
+// post-delivery email (source "email", via a signed link) or from the
+// registered-customer portal (source "portal"). Internal use only (team +
+// the customer's own portal); never shown publicly. Written by BOTH stacks:
+// the Next review API and the PHP api/submit_review.php upsert this row.
+model Review {
+  id              String   @id @default(uuid())
+  invoiceId       String   @unique @db.VarChar(191)
+  invoiceNumber   String   @db.VarChar(20)
+  customerCode    String?  @db.VarChar(50)
+  rating          Int      @db.TinyInt // 1..5
+  feedback        String?  @db.Text
+  reviewerName    String?  @db.VarChar(160)
+  destinationCity String?  @db.VarChar(100)
+  source          String   @default("email") @db.VarChar(10) // email | portal
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  invoice         Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt], map: "idx_reviews_createdAt")
+  @@map("reviews")
+}
+
+// Super-admin-approved mailboxes whose inbound email is polled (IMAP) into the
+// dashboard inbox. The IMAP password is stored encrypted (AES-256, key in
+// api/.env MAILBOX_ENC_KEY) and is never returned to the client.
+model MailboxAccount {
+  id           String         @id @default(uuid())
+  address      String         @unique @db.VarChar(191)
+  label        String         @db.VarChar(80)
+  imapHost     String         @db.VarChar(191)
+  imapPort     Int            @default(993)
+  imapUser     String         @db.VarChar(191)
+  imapPassEnc  String         @db.Text
+  enabled      Boolean        @default(true)
+  lastPolledAt DateTime?
+  lastError    String?        @db.Text
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  messages     InboxMessage[]
+
+  @@map("mailbox_accounts")
+}
+
+// One inbound email pulled from a MailboxAccount by the IMAP poller
+// (api/poll_inbox.php). Deduped on (mailboxId, uid).
+model InboxMessage {
+  id         String         @id @default(uuid())
+  mailboxId  String
+  uid        Int
+  messageId  String?        @db.VarChar(255)
+  fromAddr   String?        @db.VarChar(255)
+  fromName   String?        @db.VarChar(255)
+  subject    String?        @db.VarChar(500)
+  snippet    String?        @db.VarChar(500)
+  body       String?        @db.MediumText
+  receivedAt DateTime?
+  createdAt  DateTime       @default(now())
+  mailbox    MailboxAccount @relation(fields: [mailboxId], references: [id], onDelete: Cascade)
+
+  @@unique([mailboxId, uid], map: "uq_inbox_mailbox_uid")
+  @@index([receivedAt], map: "idx_inbox_receivedAt")
+  @@map("inbox_messages")
 }
 
 enum UserRole {

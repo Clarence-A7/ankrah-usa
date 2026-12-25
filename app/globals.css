@@ -89,6 +89,17 @@ html, body {
   margin: 0;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* Mobile bleed guard: no page should ever scroll sideways. `clip` (where
+     supported) contains overflow without creating a scroll container, so
+     position:sticky still works; `hidden` is the fallback. */
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+/* Replaced media must never exceed its column and force a sideways scroll. */
+img, svg, video, canvas, iframe {
+  max-width: 100%;
 }
 
 h1, h2, h3 {
@@ -215,3 +226,18 @@ p { font-size: 16px; color: var(--color-text-secondary); line-height: 1.6; }
 @utility tms-table-td { @apply px-6 py-4 text-[var(--foreground)] transition-colors; }
 @utility badge-pending { @apply bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-400 border border-amber-200 dark:border-amber-900/60 text-xs font-semibold px-2.5 py-1 rounded-md transition-colors; }
 @utility badge-containerized { @apply bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-400 border border-blue-200 dark:border-blue-900/60 text-xs font-semibold px-2.5 py-1 rounded-md transition-colors; }
+/* ==========================================================================
+   SETTINGS — tighter card edge padding on small screens
+   The per-section wrappers use an inline padding of 2rem, which eats ~64px of
+   a phone's width. Pull the horizontal padding in on mobile (vertical stays).
+   ========================================================================== */
+@media (max-width: 640px) {
+  /* Settings cards sit one level deeper than other pages' roots, so the shell's
+     mobile edge padding (layout.module.css) can't reach them. Zero their own
+     horizontal padding so they align to the exact same edge as every other
+     dashboard page. */
+  .settings-page > div {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
