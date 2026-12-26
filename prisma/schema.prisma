@@ -666,6 +666,26 @@ model FeedPost {
   @@map("feed_posts")
 }
 
+model BlogPost {
+  id              String   @id @default(uuid())
+  slug            String   @unique @db.VarChar(220) // URL key, e.g. "reach-stackers"
+  title           String   @db.VarChar(200)
+  subtitle        String?  @db.VarChar(300)
+  excerpt         String?  @db.VarChar(600) // shown on the blog index card
+  cover           String?  @db.MediumText   // base64 hero/cover image
+  body            String   @db.LongText     // sanitized HTML (may include inline base64 images)
+  metaDescription String?  @db.VarChar(300)
+  keywords        String?  @db.VarChar(500)  // comma-separated SEO keywords/tags
+  author          String?  @db.VarChar(120)
+  published       Boolean  @default(true)
+  createdById     String?  @db.VarChar(50)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([published, createdAt], map: "idx_blog_pub_created")
+  @@map("blog_posts")
+}
+
 enum UserRole {
   super_admin
   origin_admin
